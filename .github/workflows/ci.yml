@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push/PR run on the same ref supersedes the queued one.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Skipped until the project scaffold lands (package-lock.json): the
+    # product code does not exist yet, and a red run on the initial push
+    # would be noise. REMOVE this guard once the scaffold commits its
+    # lockfile — then CI guards it as usual.
+    if: hashFiles('**/package-lock.json') != ''
+    # POSIX-only pipeline tests (.sandcastle) — no windows matrix leg.
+    name: lint + typecheck + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # The pipeline suites (.sandcastle) stub `gh` with POSIX bash
+      # scripts; the product suites cover the parser and metrics modules.
+      - name: Test (app + agent workflows)
+        run: npm test
+
+      # No build job yet: txpips is a local-first app, the build script
+      # arrives with the scaffold (see the guard at the job level).

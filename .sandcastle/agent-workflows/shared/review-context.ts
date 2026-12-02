@@ -1,0 +1,217 @@
+import { gh, safeSh, sh } from "./common";
+import { parseDiffLines } from "./diff-lines";
+
+export interface ReviewThreadComment {
+  readonly commentId: string;
+  readonly threadId: string;
+  readonly path: string | null;
+  readonly line: number | null;
+  readonly author: string;
+  readonly body: string;
+}
+
+export interface PullRequestContext {
+  readonly prTitle: string;
+  readonly prBody: string;
+  readonly issueNumber: string;
+  readonly issueTitle: string;
+  readonly linkedIssue: string;
+  readonly diff: string;
+  readonly prCommentsJson: string;
+  readonly diffLines: Map<string, Set<number>>;
+  readonly validReplyIds: Set<string>;
+}
+
+/**
+ * One diff capture, split into ok/error so the compiler sees the difference
+ * between a failed capture and a legitimately empty diff — the two need
+ * opposite handling in captureDiff (CODING_STANDARDS: no silent fallbacks
+ * for invariants TypeScript cannot see — extract a helper returning a
+ * pair, let null checks compose).
+ */
+type DiffAttempt = { ok: true; diff: string } | { ok: false; error: Error };
+
+const attemptDiff = (cmd: string): DiffAttempt => {
+  try {
+    return { ok: true, diff: sh(cmd) };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error : new Error(String(error)),
+    };
+  }
+};
+
+/**
+ * The PR's review surface: `main...HEAD` (merge-base) first, `main..HEAD`
+ * as the fallback. No silent fallbacks: when the fallback also fails, the
+ * FIRST error's message propagates — its wrapped shape (command, capture
+ * limit, captured bytes) is the forensic surface for a maxBuffer overflow,
+ * while rethrowing the fallback's would bury which capture actually died
+ * (issue #18: the exact "no silent fallbacks" shape the standards ban).
+ */
+export const captureDiff = (): string => {
+  const primary = attemptDiff("git diff main...HEAD");
+  if (primary.ok && primary.diff.length > 0) {
+    return primary.diff;
+  }
+  const fallback = attemptDiff("git diff main..HEAD");
+  if (fallback.ok) {
+    return fallback.diff;
+  }
+  // Both failed: the primary's error is the one that matters. If the
+  // primary somehow succeeded (empty) and only the fallback died, the
+  // fallback's error is the only honest one to throw.
+  throw primary.ok ? fallback.error : primary.error;
+};
+
+export const fetchPullRequestContext = (
+  prNumber: string,
+): PullRequestContext => {
+  const prView = JSON.parse(
+    gh(["pr", "view", prNumber, "--json", "title,body,comments"]),
+  ) as {
+    title: string;
+    body?: string | null;
+    comments: {
+      author?: { login: string } | null;
+      body: string;
+      createdAt?: string;
+    }[];
+  };
+
+  const issueMatch = (prView.body ?? "").match(
+    /(?:closes|fixes|resolves)\s+#(\d+)/i,
+  );
+  const issueNumber = issueMatch?.[1] ?? "";
+  const issueTitle = issueNumber
+    ? safeSh(`gh issue view ${issueNumber} --json title --jq .title`).trim()
+    : "";
+  const linkedIssue = issueNumber
+    // `--json body --jq .body`, not `--comments`: the latter fails with the
+    // "Projects (classic) deprecated" GraphQL error and only ever printed
+    // the comments — never the issue body the review needs as its spec.
+    ? safeSh(`gh issue view ${issueNumber} --json body --jq .body`)
+    : "(no linked issue found)";
+
+  const reviews = JSON.parse(
+    gh(["api", `repos/{owner}/{repo}/pulls/${prNumber}/reviews`]),
+  ) as {
+    user?: { login: string } | null;
+    body?: string | null;
+    state: string;
+    submitted_at?: string | null;
+  }[];
+
+  const [owner, repo] = (process.env.GH_REPO ?? "").split("/");
+  const query = `
+query($owner:String!,$repo:String!,$number:Int!) {
+  repository(owner:$owner,name:$repo) {
+    pullRequest(number:$number) {
+      reviewThreads(first:100) {
+        nodes {
+          id
+          isResolved
+          isOutdated
+          comments(first:50) {
+            nodes {
+              id
+              path
+              line
+              originalLine
+              body
+              author { login }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+  const threadsParsed = JSON.parse(
+    gh([
+      "api",
+      "graphql",
+      "-F",
+      `owner=${owner}`,
+      "-F",
+      `repo=${repo}`,
+      "-F",
+      `number=${prNumber}`,
+      "-f",
+      `query=${query}`,
+    ]),
+  ) as {
+    data?: {
+      repository?: {
+        pullRequest?: {
+          reviewThreads?: {
+            nodes?: {
+              id: string;
+              isResolved: boolean;
+              comments: {
+                nodes: {
+                  id: string;
+                  path: string | null;
+                  line: number | null;
+                  originalLine: number | null;
+                  body: string;
+                  author?: { login: string } | null;
+                }[];
+              };
+            }[];
+          };
+        };
+      };
+    };
+  };
+
+  const unresolvedThreads =
+    threadsParsed.data?.repository?.pullRequest?.reviewThreads?.nodes?.filter(
+      (thread) => !thread.isResolved,
+    ) ?? [];
+
+  const reviewThreads: ReviewThreadComment[] = unresolvedThreads.flatMap(
+    (thread) =>
+      thread.comments.nodes.map((comment) => ({
+        commentId: comment.id,
+        threadId: thread.id,
+        path: comment.path,
+        line: comment.line ?? comment.originalLine,
+        author: comment.author?.login ?? "unknown",
+        body: comment.body,
+      })),
+  );
+
+  const prComments = {
+    issue_comments: prView.comments.map((comment) => ({
+      author: comment.author?.login ?? "unknown",
+      body: comment.body,
+      createdAt: comment.createdAt,
+    })),
+    review_summaries: reviews
+      .filter((review) => review.body && review.body.trim().length > 0)
+      .map((review) => ({
+        author: review.user?.login ?? "unknown",
+        state: review.state,
+        body: review.body,
+        submittedAt: review.submitted_at,
+      })),
+    review_threads: reviewThreads,
+  };
+
+  const diff = captureDiff();
+
+  return {
+    prTitle: prView.title,
+    prBody: prView.body ?? "",
+    issueNumber,
+    issueTitle,
+    linkedIssue,
+    diff,
+    prCommentsJson: JSON.stringify(prComments, null, 2),
+    diffLines: parseDiffLines(diff),
+    validReplyIds: new Set(reviewThreads.map((comment) => comment.commentId)),
+  };
+};

@@ -1,0 +1,19 @@
+node_modules/
+dist/
+dist-*/
+*.tsbuildinfo
+*.local
+
+# Local-first SQLite journal — data never leaves the machine unencrypted
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+data/
+
+# Windows download artifacts
+*:Zone.Identifier

@@ -14,12 +14,35 @@ permissions:
   contents: read
 
 jobs:
+  scaffold-gate:
+    # hashFiles() is NOT available in job-level `if:` (startup failure,
+    # verified 2026-12-02 on this repo), so the skip-until-scaffold
+    # condition is computed in this cheap step instead. REMOVE this whole
+    # job (and the `needs` + `if` on `check`) once the scaffold commits
+    # its package-lock.json.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      locked: ${{ steps.lock.outputs.locked }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Detect lockfile
+        id: lock
+        run: |
+          if [ -f package-lock.json ]; then
+            echo "locked=true" >> "$GITHUB_OUTPUT"
+          fi
+
   check:
     # Skipped until the project scaffold lands (package-lock.json): the
     # product code does not exist yet, and a red run on the initial push
-    # would be noise. REMOVE this guard once the scaffold commits its
-    # lockfile — then CI guards it as usual.
-    if: hashFiles('**/package-lock.json') != ''
+    # would be noise. REMOVE the needs+if with the gate job above.
+    needs: scaffold-gate
+    if: needs.scaffold-gate.outputs.locked == 'true'
     # POSIX-only pipeline tests (.sandcastle) — no windows matrix leg.
     name: lint + typecheck + test
     runs-on: ubuntu-latest

@@ -17,3 +17,8 @@ data/
 
 # Windows download artifacts
 *:Zone.Identifier
+
+# Real trading exports stay local-only (personal data, red line):
+# parser tests read them by path on this machine; CI uses a synthetic
+# fixture with the same Tiger schema but fake tickers/prices.
+samples/

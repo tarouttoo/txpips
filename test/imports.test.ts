@@ -1,54 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { buildApp } from '../server/app';
-
-import type { FastifyInstance } from 'fastify';
-
-// Контракт выгрузки Tiger «Мои сделки»: разделитель «;», ~25 колонок без
-// кавычек, первая строка — заголовок. Фикстура синтетическая: реальные
-// выгрузки лежат в samples/ (персональные данные, в код не копируются).
-const TIGER_HEADER =
-  'Api key;Ticker;Side;QTY;Entry price;Exit price;Volume;Leverage;Entry time;Exit time;Duration;PNL;Profit ($);Commission;Funding;Percent;Net profit (%);MAE (%);MFE (%);Category;Entry reasons;Exit reasons;Description;Conclusion;Tags';
-
-const tigerCsv = (...rows: string[]): string => [TIGER_HEADER, ...rows].join('\n') + '\n';
-
-async function createTestApp(): Promise<{
-  app: FastifyInstance;
-  cleanup: () => Promise<void>;
-}> {
-  const dir = mkdtempSync(join(tmpdir(), 'txpips-test-'));
-  const handle = await buildApp({ dbPath: join(dir, 'test.db') });
-  return {
-    app: handle.app,
-    cleanup: async () => {
-      await handle.close();
-      rmSync(dir, { recursive: true, force: true });
-    },
-  };
-}
-
-async function postCsv(app: FastifyInstance, csv: string, fileName?: string) {
-  return app.inject({
-    method: 'POST',
-    url: '/api/imports',
-    headers: {
-      'content-type': 'text/csv',
-      ...(fileName ? { 'x-file-name': fileName } : {}),
-    },
-    body: csv,
-  });
-}
-
-async function getPositions(app: FastifyInstance): Promise<{
-  positions: Array<Record<string, unknown>>;
-}> {
-  const res = await app.inject({ method: 'GET', url: '/api/positions' });
-  expect(res.statusCode).toBe(200);
-  return res.json();
-}
+import { createTestApp, getJson, postCsv, tigerCsv } from './helpers';
 
 describe('POST /api/imports + GET /api/positions (журнал)', () => {
   it('импортирует выгрузку и отдаёт журнал со всеми полями Tiger', async () => {
@@ -73,7 +27,7 @@ describe('POST /api/imports + GET /api/positions (журнал)', () => {
       skipped: 0,
     });
 
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions).toHaveLength(2);
 
     // Журнал — новые сверху (по времени входа по убыванию).
@@ -138,7 +92,7 @@ describe('POST /api/imports + GET /api/positions (журнал)', () => {
       skipped: 1,
     });
 
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions).toHaveLength(1);
     // Первая партия импорта осталась приписанной позиции.
     expect(positions[0]).toMatchObject({ importBatchId: 1 });
@@ -154,7 +108,7 @@ describe('POST /api/imports + GET /api/positions (журнал)', () => {
 
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ total: 2, added: 1, skipped: 1 });
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions).toHaveLength(1);
   });
 
@@ -172,7 +126,7 @@ describe('POST /api/imports + GET /api/positions (журнал)', () => {
 
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ total: 2, added: 1, skipped: 1 });
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions).toHaveLength(1);
     expect(positions[0]).toMatchObject({ entryTime: '2025-01-15T12:48:00.000Z' });
   });
@@ -191,7 +145,7 @@ describe('POST /api/imports + GET /api/positions (журнал)', () => {
 
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ total: 2, added: 2, skipped: 0 });
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions.map((p) => p['marketTag']).sort()).toEqual(['Аккаунт-А', 'Аккаунт-Б']);
   });
 });
@@ -210,7 +164,7 @@ describe('краевые случаи парсера (через импорт)',
 
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ added: 1 });
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions[0]).toMatchObject({
       ticker: 'XRPUSDT',
       exitTime: null,
@@ -233,7 +187,7 @@ describe('краевые случаи парсера (через импорт)',
     );
 
     expect(res.statusCode).toBe(201);
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     const byTicker = new Map(positions.map((p) => [p['ticker'], p]));
     expect(byTicker.get('AUSDT')).toMatchObject({ durationSec: 25 * 3600 + 14 * 60 + 3 });
     expect(byTicker.get('BUSDT')).toMatchObject({ durationSec: 180 });
@@ -252,7 +206,7 @@ describe('краевые случаи парсера (через импорт)',
     );
 
     expect(res.statusCode).toBe(201);
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     const byTicker = new Map(positions.map((p) => [p['ticker'], p]));
     expect(byTicker.get('NEPUSDT')).toMatchObject({
       entryTime: '2025-01-15T06:15:00.000Z',
@@ -275,7 +229,7 @@ describe('краевые случаи парсера (через импорт)',
 
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ added: 1 });
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions[0]).toMatchObject({
       ticker: 'TRUNCUSDT',
       avgEntryPrice: 3,
@@ -306,7 +260,7 @@ describe('краевые случаи парсера (через импорт)',
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: expect.stringContaining('Api key') });
 
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions).toHaveLength(0);
   });
 
@@ -327,7 +281,7 @@ describe('краевые случаи парсера (через импорт)',
       error: expect.stringContaining('Entry time'),
     });
     // Атомарность: ни хорошая, ни плохая строка не попала в журнал.
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions).toHaveLength(0);
   });
 
@@ -341,7 +295,7 @@ describe('краевые случаи парсера (через импорт)',
     );
 
     expect(res.statusCode).toBe(400);
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions).toHaveLength(0);
   });
 });
@@ -380,7 +334,7 @@ describe.skipIf(samplePath === null)('реальный сэмпл Tiger из sam
       skipped: 0,
     });
 
-    const { positions } = await getPositions(app);
+    const { positions } = await getJson<{ positions: Array<Record<string, unknown>> }>(app, '/api/positions');
     expect(positions).toHaveLength(expectedRows);
     for (const position of positions) {
       // Хранение UTC (ADR 0002) и толерантность к открытым позициям.

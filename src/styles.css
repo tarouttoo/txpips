@@ -291,3 +291,291 @@ input {
     display: none;
   }
 }
+
+/* --- Журнал: панель фильтров --- */
+
+input,
+select,
+textarea {
+  background: rgba(139, 148, 167, 0.08);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: inherit;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 1px solid var(--accent);
+}
+
+button {
+  background: rgba(79, 156, 249, 0.14);
+  border: 1px solid rgba(79, 156, 249, 0.4);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font: inherit;
+}
+
+button:hover:not(:disabled) {
+  background: rgba(79, 156, 249, 0.24);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.secondary {
+  background: none;
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+button.secondary:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(139, 148, 167, 0.1);
+}
+
+.filter-panel {
+  margin-bottom: 16px;
+}
+
+.filter-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: flex-end;
+}
+
+.filter-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.filter-count {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+/* --- Журнал: таблица --- */
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.journal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.journal-table th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.journal-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.journal-table tr.open-row td {
+  color: var(--muted);
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.side-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.side-badge.long {
+  color: #4ad295;
+  background: rgba(74, 210, 149, 0.12);
+}
+
+.side-badge.short {
+  color: #ff7a7a;
+  background: rgba(255, 122, 122, 0.12);
+}
+
+.pnl-plus {
+  color: #4ad295;
+}
+
+.pnl-minus {
+  color: #ff7a7a;
+}
+
+/* --- Теги --- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(79, 156, 249, 0.12);
+  border: 1px solid rgba(79, 156, 249, 0.35);
+  border-radius: 999px;
+  padding: 1px 6px 1px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.chip.preset {
+  border-style: dashed;
+}
+
+.chip.setup {
+  background: rgba(139, 148, 167, 0.1);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.chip-x {
+  background: none;
+  border: none;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.chip-x:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+
+.tag-editor .editor-row,
+.notes-editor .editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+/* --- Карточка позиции --- */
+
+.details-cell {
+  background: rgba(18, 21, 28, 0.55);
+}
+
+.position-details {
+  display: grid;
+  gap: 16px;
+  padding: 6px 2px;
+}
+
+.position-details h3,
+.tag-editor h3,
+.notes-editor h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.details-grid dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.details-grid dd {
+  margin: 0;
+  font-size: 13px;
+}
+
+.editors-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.setup-block {
+  border-top: 1px dashed var(--border);
+  padding-top: 12px;
+  display: grid;
+  gap: 12px;
+}
+
+.setup-title {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* --- Заметки --- */
+
+.notes-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.notes-list li {
+  background: rgba(139, 148, 167, 0.07);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.notes-list p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.note-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.note-meta button {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+
+.note-draft {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+}

@@ -1,10 +1,18 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
-import { desc } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { createDrizzle, distDir, hasBuiltSpa, runMigrations, seedPresetTags, DEFAULT_DB_PATH } from './db';
 import { importTigerCsv } from './import/import-service';
 import { TigerCsvError } from './import/tiger-csv';
-import { notes, positions, tags } from './schema';
+import {
+  journalWhere,
+  JournalFilterError,
+  loadPositionViews,
+  loadSetupViews,
+  parseJournalFilters,
+  type TagRow,
+} from './journal';
+import { notes, positionTags, positions, setupTags, setups, tags } from './schema';
 import { GlueError, gluePositions, recomputeAutoSetups, setupCard, setupList, splitSetup } from './setups';
 import { getAutoGlueWindowMin, setAutoGlueWindowMin } from './settings';
 
@@ -20,9 +28,10 @@ export interface AppHandle {
   close(): Promise<void>;
 }
 
-// Каркас v1: импорт CSV Tiger с авто-склейкой сетапов (ADR 0003), ручные
-// glue/split, карточка сетапа и окно правила. Теги/заметки — только чтение;
-// их запись — следующий Ticket, шов тот же, HTTP API.
+// Каркас v1: импорт CSV Tiger, журнал позиций с тегами/заметками и
+// фильтрами, словарь тегов (свободные + пресеты), авто-склейка сетапов
+// (ADR 0003), ручные glue/split, карточка сетапа и окно правила — один и
+// тот же HTTP-шов.
 export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle> {
   const db = createDrizzle(options.dbPath ?? DEFAULT_DB_PATH);
   runMigrations(db);
@@ -40,6 +49,36 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
   });
 
   app.get('/api/health', async () => ({ ok: true }));
+
+  // --- маленькие помощники чтения/валидации запросов ---
+
+  function readIdParam(request: FastifyRequest, name: string): number | null {
+    const raw = (request.params as Record<string, unknown>)[name];
+    const id = typeof raw === 'string' ? Number(raw) : NaN;
+    return Number.isInteger(id) && id > 0 ? id : null;
+  }
+
+  function bodyField(body: unknown, field: string): unknown {
+    if (typeof body !== 'object' || body === null) return undefined;
+    return (body as Record<string, unknown>)[field];
+  }
+
+  function readStringField(body: unknown, field: string): string | undefined {
+    const value = bodyField(body, field);
+    return typeof value === 'string' ? value : undefined;
+  }
+
+  function readTagRef(body: unknown): { tagId: number } | { name: string } | null {
+    const tagId = bodyField(body, 'tagId');
+    if (typeof tagId === 'number' && Number.isInteger(tagId) && tagId > 0) return { tagId };
+    const name = bodyField(body, 'name');
+    if (typeof name === 'string' && name.trim() !== '') return { name: name.trim() };
+    return null;
+  }
+
+  function positionExists(id: number): boolean {
+    return db.select({ id: positions.id }).from(positions).where(eq(positions.id, id)).get() !== undefined;
+  }
 
   // Импорт файла: тело — CSV-выгрузка Tiger; имя файла — необязательный
   // заголовок x-file-name для журнала партий. Нечитаемая выгрузка — 400,
@@ -65,22 +104,46 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
     }
   });
 
-  // Журнал позиций со всеми полями Tiger, новые сверху; isOpen —
+  // Журнал позиций со всеми полями Tiger, новыми сверху; isOpen —
   // производное поле открытой позиции (пустой Exit time в выгрузке);
-  // setupId — сетап, в который автосклеилась/приклеена вручную позиция.
-  app.get('/api/positions', async () => {
+  // tags/setupTags/notes — разметка, setupId — сетап, в который
+  // автосклеилась/приклеена вручную позиция; фильтры — период / символ /
+  // тег / сторона / прибыльность (пересекаются, И).
+  app.get('/api/positions', async (request, reply) => {
+    let filters;
+    try {
+      filters = parseJournalFilters(request.query as Record<string, unknown>);
+    } catch (error) {
+      if (error instanceof JournalFilterError) {
+        return reply.code(400).send({ error: error.message });
+      }
+      throw error;
+    }
     const rows = db
       .select()
       .from(positions)
+      .where(journalWhere(filters))
       .orderBy(desc(positions.entryTime), desc(positions.id))
       .all();
-    return { positions: rows.map((row) => ({ ...row, isOpen: row.exitTime === null })) };
+    return { positions: loadPositionViews(db, rows) };
   });
 
-  // Сетапы — журнал логических трейдов: сводка по каждой цепочке попыток,
-  // новые сверху.
+  // Сетапы — журнал логических трейдов: сводка по каждой цепочке попыток
+  // (Ticket #10) плюс теги/заметки сетапа (Ticket #11), новые сверху.
   app.get('/api/setups', async () => {
-    return setupList(db);
+    const items = setupList(db);
+    if (items.length === 0) return [];
+    const rows = db
+      .select()
+      .from(setups)
+      .where(inArray(setups.id, items.map((item) => item.id)))
+      .all();
+    const views = new Map(loadSetupViews(db, rows).map((view) => [view.id, view]));
+    return items.map((item) => ({
+      ...item,
+      tags: views.get(item.id)?.tags ?? [],
+      notes: views.get(item.id)?.notes ?? [],
+    }));
   });
 
   // Карточка сетапа: хронология попыток («попытка 1 — стоп → … →
@@ -178,6 +241,194 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
 
   app.get('/api/notes', async () => {
     return db.select().from(notes).orderBy(desc(notes.createdAt)).all();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Теги: словарь (свободные + пресеты) и вешание/снятие на позициях и сетапах.
+  // ---------------------------------------------------------------------------
+
+  app.post('/api/tags', async (request, reply) => {
+    const name = readStringField(request.body, 'name')?.trim() ?? '';
+    if (name === '') {
+      return reply.code(400).send({ error: 'Ожидалось поле «name» с непустым именем тега' });
+    }
+    if (db.select({ id: tags.id }).from(tags).where(eq(tags.name, name)).get()) {
+      return reply.code(409).send({ error: `Тег «${name}» уже существует` });
+    }
+    const created = db
+      .insert(tags)
+      .values({ name, isPreset: false, createdAt: new Date().toISOString() })
+      .returning()
+      .get();
+    return reply.code(201).send(created);
+  });
+
+  /** Тег по ссылке: по id — должен существовать; по имени — находится или создаётся свободный. */
+  function resolveTag(ref: { tagId: number } | { name: string }): TagRow | null {
+    if ('tagId' in ref) {
+      return db.select().from(tags).where(eq(tags.id, ref.tagId)).get() ?? null;
+    }
+    const existing = db.select().from(tags).where(eq(tags.name, ref.name)).get();
+    if (existing) return existing;
+    return (
+      db
+        .insert(tags)
+        .values({ name: ref.name, isPreset: false, createdAt: new Date().toISOString() })
+        .returning()
+        .get() ?? null
+    );
+  }
+
+  app.post('/api/positions/:id/tags', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    if (id === null || !positionExists(id)) {
+      return reply.code(404).send({ error: 'Позиция не найдена' });
+    }
+    const ref = readTagRef(request.body);
+    if (ref === null) {
+      return reply.code(400).send({ error: 'Ожидалось поле «tagId» или «name»' });
+    }
+    const tag = resolveTag(ref);
+    if (!tag) return reply.code(404).send({ error: 'Тег не найден' });
+    const inserted = db
+      .insert(positionTags)
+      .values({ positionId: id, tagId: tag.id })
+      .onConflictDoNothing()
+      .run();
+    return reply.code(inserted.changes > 0 ? 201 : 200).send({ positionId: id, tagId: tag.id });
+  });
+
+  app.delete('/api/positions/:id/tags/:tagId', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    const tagId = readIdParam(request, 'tagId');
+    if (id === null || tagId === null) {
+      return reply.code(404).send({ error: 'Позиция или тег не найдены' });
+    }
+    const deleted = db
+      .delete(positionTags)
+      .where(and(eq(positionTags.positionId, id), eq(positionTags.tagId, tagId)))
+      .run();
+    if (deleted.changes === 0) {
+      return reply.code(404).send({ error: 'Тег не привязан к этой позиции' });
+    }
+    return reply.code(204).send();
+  });
+
+  app.post('/api/setups/:id/tags', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    if (id === null || !db.select({ id: setups.id }).from(setups).where(eq(setups.id, id)).get()) {
+      return reply.code(404).send({ error: 'Сетап не найден' });
+    }
+    const ref = readTagRef(request.body);
+    if (ref === null) {
+      return reply.code(400).send({ error: 'Ожидалось поле «tagId» или «name»' });
+    }
+    const tag = resolveTag(ref);
+    if (!tag) return reply.code(404).send({ error: 'Тег не найден' });
+    const inserted = db
+      .insert(setupTags)
+      .values({ setupId: id, tagId: tag.id })
+      .onConflictDoNothing()
+      .run();
+    return reply.code(inserted.changes > 0 ? 201 : 200).send({ setupId: id, tagId: tag.id });
+  });
+
+  app.delete('/api/setups/:id/tags/:tagId', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    const tagId = readIdParam(request, 'tagId');
+    if (id === null || tagId === null) {
+      return reply.code(404).send({ error: 'Сетап или тег не найдены' });
+    }
+    const deleted = db
+      .delete(setupTags)
+      .where(and(eq(setupTags.setupId, id), eq(setupTags.tagId, tagId)))
+      .run();
+    if (deleted.changes === 0) {
+      return reply.code(404).send({ error: 'Тег не привязан к этому сетапу' });
+    }
+    return reply.code(204).send();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Заметки: к позиции и к сетапу; правка/удаление — по id самой заметки.
+  // ---------------------------------------------------------------------------
+
+  function createNoteRoute(target: 'positions' | 'setups') {
+    const table = target === 'positions' ? positions : setups;
+    const notFound =
+      target === 'positions' ? 'Позиция не найдена' : 'Сетап не найден';
+    return async (request: FastifyRequest, reply: FastifyReply) => {
+      const id = readIdParam(request, 'id');
+      if (id === null || !db.select({ id: table.id }).from(table).where(eq(table.id, id)).get()) {
+        return reply.code(404).send({ error: notFound });
+      }
+      const body = readStringField(request.body, 'body')?.trim() ?? '';
+      if (body === '') {
+        return reply.code(400).send({ error: 'Ожидалось непустое поле «body»' });
+      }
+      const note = db
+        .insert(notes)
+        .values(
+          target === 'positions'
+            ? { positionId: id, setupId: null, body, createdAt: new Date().toISOString() }
+            : { positionId: null, setupId: id, body, createdAt: new Date().toISOString() },
+        )
+        .returning()
+        .get();
+      return reply.code(201).send(note);
+    };
+  }
+
+  app.post('/api/positions/:id/notes', createNoteRoute('positions'));
+  app.post('/api/setups/:id/notes', createNoteRoute('setups'));
+
+  app.get('/api/positions/:id/notes', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    if (id === null || !positionExists(id)) {
+      return reply.code(404).send({ error: 'Позиция не найдена' });
+    }
+    return db
+      .select()
+      .from(notes)
+      .where(eq(notes.positionId, id))
+      .orderBy(asc(notes.createdAt), asc(notes.id))
+      .all();
+  });
+
+  app.get('/api/setups/:id/notes', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    if (id === null || !db.select({ id: setups.id }).from(setups).where(eq(setups.id, id)).get()) {
+      return reply.code(404).send({ error: 'Сетап не найден' });
+    }
+    return db
+      .select()
+      .from(notes)
+      .where(eq(notes.setupId, id))
+      .orderBy(asc(notes.createdAt), asc(notes.id))
+      .all();
+  });
+
+  app.patch('/api/notes/:id', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    const body = readStringField(request.body, 'body')?.trim() ?? '';
+    if (id === null || body === '') {
+      return reply.code(id === null ? 404 : 400).send(
+        id === null
+          ? { error: 'Заметка не найдена' }
+          : { error: 'Ожидалось непустое поле «body»' },
+      );
+    }
+    const updated = db.update(notes).set({ body }).where(eq(notes.id, id)).returning().get();
+    if (!updated) return reply.code(404).send({ error: 'Заметка не найдена' });
+    return updated;
+  });
+
+  app.delete('/api/notes/:id', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    if (id === null) return reply.code(404).send({ error: 'Заметка не найдена' });
+    const deleted = db.delete(notes).where(eq(notes.id, id)).run();
+    if (deleted.changes === 0) return reply.code(404).send({ error: 'Заметка не найдена' });
+    return reply.code(204).send();
   });
 
   const shouldServeStatic = options.serveStatic ?? hasBuiltSpa();

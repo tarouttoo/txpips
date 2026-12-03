@@ -296,7 +296,20 @@ export function setupList(db: Db): SetupListItem[] {
   const items = rows.map((setup) => {
     const chain = bySetup.get(setup.id);
     if (!chain || chain.length === 0) {
-      throw new Error(`setupList: сетап ${setup.id} без позиций`);
+      // Сетап без попыток: через HTTP-шов такое не возникает (пустые сетапы
+      // удаляются при разклейке и пересчёте, см. deleteEmptiedSetups), но
+      // запись может появиться мимо шва — журнал не должен падать.
+      return {
+        id: setup.id,
+        ticker: setup.ticker,
+        side: setup.side,
+        origin: setup.origin,
+        createdAt: setup.createdAt,
+        attemptsCount: 0,
+        netPnl: null,
+        firstEntryTime: setup.createdAt,
+        lastExitTime: null,
+      };
     }
     const summary = summaryOf(chain);
     return {

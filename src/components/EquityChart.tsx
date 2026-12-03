@@ -12,8 +12,8 @@ interface EquityChartProps {
   height?: number;
 }
 
-// Кривая эквити на TradingView Lightweight Charts. Сейчас данных нет —
-// компонент рендерит пустую кривую; точки появят импорт и метрики.
+// Кривая эквити на TradingView Lightweight Charts: точки приходят пропом
+// (кумулятивный чистый PnL из GET /api/stats); пустой список — пустая кривая.
 export function EquityChart({ points, height = 320 }: EquityChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);

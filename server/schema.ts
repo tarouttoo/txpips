@@ -51,6 +51,12 @@ export const positions = sqliteTable(
     // МПУ/МПП — экскурсии в процентах от объёма позиции.
     maePercent: real('mae_percent'),
     mfePercent: real('mfe_percent'),
+    // Слоты Tiger храним как есть и не переиспользуем (теги/заметки — свои).
+    category: text('category'),
+    entryReasons: text('entry_reasons'),
+    exitReasons: text('exit_reasons'),
+    description: text('description'),
+    conclusion: text('conclusion'),
     // Наши поля поверх CSV: плановый риск $ — база «планового» R (ADR 0004).
     plannedRiskUsd: real('planned_risk_usd'),
     setupId: integer('setup_id').references(() => setups.id, { onDelete: 'set null' }),

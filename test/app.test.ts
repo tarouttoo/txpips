@@ -35,7 +35,7 @@ describe('каркас: приложение на временной SQLite', ()
 
     const positions = await handle.app.inject({ method: 'GET', url: '/api/positions' });
     expect(positions.statusCode).toBe(200);
-    expect(positions.json()).toEqual([]);
+    expect(positions.json()).toEqual({ positions: [] });
 
     const setups = await handle.app.inject({ method: 'GET', url: '/api/setups' });
     expect(setups.statusCode).toBe(200);

@@ -23,6 +23,12 @@ export interface Position {
   netProfitPercent: number | null;
   maePercent: number | null;
   mfePercent: number | null;
+  // Слоты Tiger — хранятся as is (см. server/schema.ts).
+  category: string | null;
+  entryReasons: string | null;
+  exitReasons: string | null;
+  description: string | null;
+  conclusion: string | null;
   plannedRiskUsd: number | null;
   setupId: number | null;
   importBatchId: number | null;
@@ -61,7 +67,10 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 export const api = {
-  positions: () => getJson<Position[]>('/api/positions'),
+  positions: async (): Promise<Position[]> => {
+    const body = await getJson<{ positions: Position[] }>('/api/positions');
+    return body.positions;
+  },
   setups: () => getJson<Setup[]>('/api/setups'),
   tags: () => getJson<Tag[]>('/api/tags'),
   notes: () => getJson<Note[]>('/api/notes'),

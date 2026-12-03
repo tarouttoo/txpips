@@ -60,6 +60,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
     return (body as Record<string, unknown>)[field];
   }
 
+  function readStringField(body: unknown, field: string): string | undefined {
+    const value = bodyField(body, field);
+    return typeof value === 'string' ? value : undefined;
+  }
+
   function readTagRef(body: unknown): { tagId: number } | { name: string } | null {
     const tagId = bodyField(body, 'tagId');
     if (typeof tagId === 'number' && Number.isInteger(tagId) && tagId > 0) return { tagId };
@@ -137,9 +142,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
   // ---------------------------------------------------------------------------
 
   app.post('/api/tags', async (request, reply) => {
-    const name = typeof bodyField(request.body, 'name') === 'string'
-      ? (bodyField(request.body, 'name') as string).trim()
-      : '';
+    const name = readStringField(request.body, 'name')?.trim() ?? '';
     if (name === '') {
       return reply.code(400).send({ error: 'Ожидалось поле «name» с непустым именем тега' });
     }
@@ -253,8 +256,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
       if (id === null || !db.select({ id: table.id }).from(table).where(eq(table.id, id)).get()) {
         return reply.code(404).send({ error: notFound });
       }
-      const bodyValue = bodyField(request.body, 'body');
-      const body = typeof bodyValue === 'string' ? bodyValue.trim() : '';
+      const body = readStringField(request.body, 'body')?.trim() ?? '';
       if (body === '') {
         return reply.code(400).send({ error: 'Ожидалось непустое поле «body»' });
       }
@@ -302,8 +304,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
 
   app.patch('/api/notes/:id', async (request, reply) => {
     const id = readIdParam(request, 'id');
-    const bodyValue = bodyField(request.body, 'body');
-    const body = typeof bodyValue === 'string' ? bodyValue.trim() : '';
+    const body = readStringField(request.body, 'body')?.trim() ?? '';
     if (id === null || body === '') {
       return reply.code(id === null ? 404 : 400).send(
         id === null

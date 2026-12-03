@@ -345,6 +345,59 @@ button.secondary:hover:not(:disabled) {
   margin-bottom: 16px;
 }
 
+/* Импорт CSV: дропзона + выбор файла + итог импорта. */
+.dropzone {
+  border-style: dashed;
+  text-align: center;
+  margin-bottom: 16px;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.dropzone.drag {
+  border-color: var(--accent);
+  background: rgba(79, 156, 249, 0.08);
+}
+
+.dropzone.busy {
+  opacity: 0.7;
+}
+
+.dropzone-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.dropzone-file {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 6px 12px;
+  background: rgba(79, 156, 249, 0.14);
+  border: 1px solid rgba(79, 156, 249, 0.4);
+  color: var(--text);
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.dropzone-file:hover {
+  background: rgba(79, 156, 249, 0.24);
+}
+
+.dropzone-file input {
+  display: none;
+}
+
+.dropzone .import-status,
+.dropzone .import-summary {
+  margin: 10px 0 0;
+}
+
+.dropzone .import-summary {
+  color: var(--text);
+}
+
 .filter-fields {
   display: flex;
   flex-wrap: wrap;

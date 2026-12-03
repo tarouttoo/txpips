@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   api,
+  type ImportSummary,
   type JournalFilters,
   type Note,
   type Position,
@@ -562,6 +563,78 @@ function PositionDetails(props: {
 }
 
 // ---------------------------------------------------------------------------
+// Импорт: drag-and-drop выгрузки Tiger (или выбор файла) + итог импорта.
+// Повторный импорт безопасен — дубликаты отсеиваются по отпечатку сделки
+// (GLOSSARY: «Импорт»); итог показывает добавленные и пропущенные позиции.
+// ---------------------------------------------------------------------------
+
+function ImportCard(props: { onImported: () => void }) {
+  const { onImported } = props;
+  const [dragOver, setDragOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [summary, setSummary] = useState<ImportSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function importFile(file: File) {
+    setBusy(true);
+    setError(null);
+    file
+      .text()
+      .then((text) => api.importCsv(text, file.name))
+      .then((result) => {
+        setSummary(result);
+        onImported();
+      })
+      .catch((err: unknown) => setError(errorMessage(err)))
+      .finally(() => setBusy(false));
+  }
+
+  return (
+    <div
+      className={`card dropzone${dragOver ? ' drag' : ''}${busy ? ' busy' : ''}`}
+      onDragOver={(event) => {
+        event.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragOver(false);
+        if (busy) return;
+        const file = event.dataTransfer.files[0];
+        if (file) importFile(file);
+      }}
+    >
+      <p className="dropzone-title">Перетащите CSV-выгрузку «Дневник трейдера» Tiger.com</p>
+      <p className="muted">
+        или выберите файл — повторный импорт безопасен, дубликаты отсеются по отпечатку сделки
+      </p>
+      <label className="dropzone-file">
+        Выбрать файл…
+        <input
+          type="file"
+          accept=".csv,text/csv"
+          disabled={busy}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) importFile(file);
+            event.target.value = '';
+          }}
+        />
+      </label>
+      {busy && <p className="muted import-status">Импорт…</p>}
+      {summary !== null && (
+        <p className="import-summary">
+          Импорт{summary.fileName !== null ? ` «${summary.fileName}»` : ''}: добавлено{' '}
+          {summary.added}, пропущено как дубликаты {summary.skipped}, всего строк {summary.total}.
+        </p>
+      )}
+      {error !== null && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Журнал: панель фильтров + таблица позиций + карточка.
 // ---------------------------------------------------------------------------
 
@@ -634,6 +707,8 @@ export function JournalPage() {
     <section>
       <h1>Журнал</h1>
       {error !== null && <p className="error">Сервер недоступен: {error}</p>}
+
+      <ImportCard onImported={reload} />
 
       <FilterPanel
         filters={filters}

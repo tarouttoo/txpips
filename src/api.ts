@@ -107,6 +107,15 @@ export interface Note {
   createdAt: string;
 }
 
+/** Итог импорта — контракт ответа POST /api/imports (server/import/import-service.ts). */
+export interface ImportSummary {
+  batchId: number;
+  fileName: string | null;
+  total: number;
+  added: number;
+  skipped: number;
+}
+
 export interface JournalFilters {
   /** Дата ГГГГ-ММ-ДД означает целый день (UTC). */
   from?: string;
@@ -284,6 +293,21 @@ export interface TagRef {
 }
 
 export const api = {
+  /** Импорт выгрузки Tiger: тело — CSV (text/csv), имя файла — x-file-name. */
+  importCsv: async (csvText: string, fileName?: string): Promise<ImportSummary> => {
+    const res = await fetch('/api/imports', {
+      method: 'POST',
+      headers: {
+        'content-type': 'text/csv',
+        ...(fileName ? { 'x-file-name': fileName } : {}),
+      },
+      body: csvText,
+    });
+    if (!res.ok) {
+      throw new Error(await readError(res, '/api/imports'));
+    }
+    return (await res.json()) as ImportSummary;
+  },
   positions: async (filters: JournalFilters = {}): Promise<Position[]> => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(filters)) {

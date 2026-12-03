@@ -86,9 +86,15 @@ export function importTigerCsv(db: Db, csvText: string, fileName: string | null)
           qty: row.qty,
           // Колонки выгрузки → схема v1: «Entry price» — средняя цена входа,
           // «Volume» — оборот (база Percent), «PNL» — грязный, «Profit ($)» —
-          // чистый, «Commission» — сборы. Notional/plannedRiskUsd в CSV нет.
+          // чистый, «Commission» — сборы. Notional (объём позиции в $, база
+          // МПУ$-аппроксимации по ADR 0004) и plannedRiskUsd в CSV нет:
+          // notional считаем как avgEntry × QTY, плановый риск вводит пользователь.
           avgEntryPrice: row.entryPrice,
           exitPrice: row.exitPrice,
+          // Объём позиции в долларах — база процентов МПУ/МПП (ADR 0004:
+          // |МПУ%| × avgEntry × QTY ≈ доллары); null, если цен/количества нет.
+          notional:
+            row.entryPrice !== null && row.qty !== null ? row.entryPrice * row.qty : null,
           turnover: row.volume,
           leverage: row.leverage,
           pnlGross: row.pnl,

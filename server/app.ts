@@ -2,8 +2,20 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import fastifyStatic from '@fastify/static';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { createDrizzle, distDir, hasBuiltSpa, runMigrations, seedPresetTags, DEFAULT_DB_PATH } from './db';
+import {
+  DashboardConfigError,
+  getDashboardTiles,
+  setDashboardTiles,
+} from './dashboard';
 import { importTigerCsv } from './import/import-service';
 import { TigerCsvError } from './import/tiger-csv';
+import {
+  computeStats,
+  filterStatsItems,
+  positionStatsItems,
+  setupStatsItems,
+  type StatsBasis,
+} from './metrics';
 import {
   journalWhere,
   JournalFilterError,
@@ -220,6 +232,76 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
     setAutoGlueWindowMin(db, windowMin);
     db.transaction((tx) => recomputeAutoSetups(tx));
     return { autoGlueWindowMin: getAutoGlueWindowMin(db) };
+  });
+
+  // ---------------------------------------------------------------------------
+  // Метрики и дашборд: статистика по позициям/сетапам, planned risk, плитки.
+  // ---------------------------------------------------------------------------
+
+  // Статистика v1: winrate, профит-фактор, expectancy, средний R (по МПУ$,
+  // при плановом риске — по нему с пометкой «плановый», ADR 0004), кривая
+  // эквити, лучшая/худшая сделка и день. Разрез: basis=positions (по умолчанию)
+  // или basis=setups (сетапы + позиции вне сетапов как одиночные трейды).
+  // Фильтры — те же параметры, что у журнала.
+  app.get('/api/stats', async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const basisRaw = typeof query['basis'] === 'string' && query['basis'] !== '' ? query['basis'] : 'positions';
+    if (basisRaw !== 'positions' && basisRaw !== 'setups') {
+      return reply
+        .status(400)
+        .send({ error: 'Параметр «basis»: «positions» или «setups»' });
+    }
+    const basis = basisRaw as StatsBasis;
+    let filters;
+    try {
+      filters = parseJournalFilters(query);
+    } catch (error) {
+      if (error instanceof JournalFilterError) {
+        return reply.code(400).send({ error: error.message });
+      }
+      throw error;
+    }
+    const items =
+      basis === 'positions' ? positionStatsItems(db, filters) : filterStatsItems(setupStatsItems(db), filters);
+    return computeStats(items, basis);
+  });
+
+  // Плановый риск позиции — база «планового» R (ADR 0004); null — убрать.
+  app.patch('/api/positions/:id', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    const row = id !== null ? db.select().from(positions).where(eq(positions.id, id)).get() : undefined;
+    if (id === null || !row) {
+      return reply.code(404).send({ error: 'Позиция не найдена' });
+    }
+    const raw = bodyField(request.body, 'plannedRiskUsd');
+    if (raw !== undefined && raw !== null && (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0)) {
+      return reply
+        .code(400)
+        .send({ error: 'Плановый риск — положительное число долларов или null: { "plannedRiskUsd": number | null }' });
+    }
+    db.update(positions)
+      .set({ plannedRiskUsd: raw === undefined ? row.plannedRiskUsd : raw })
+      .where(eq(positions.id, id))
+      .run();
+    const updated = db.select().from(positions).where(eq(positions.id, id)).get();
+    return loadPositionViews(db, [updated!])[0];
+  });
+
+  // Конфигурация плиток дашборда: фиксированный набор (вкл/выкл + порядок).
+  app.get('/api/dashboard', async () => {
+    return { tiles: getDashboardTiles(db) };
+  });
+
+  app.put('/api/dashboard', async (request, reply) => {
+    const tiles = bodyField(request.body, 'tiles');
+    try {
+      return { tiles: setDashboardTiles(db, tiles) };
+    } catch (error) {
+      if (error instanceof DashboardConfigError) {
+        return reply.code(400).send({ error: error.message });
+      }
+      throw error;
+    }
   });
 
   app.get('/api/tags', async () => {

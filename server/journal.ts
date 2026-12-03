@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type { InferSelectModel } from 'drizzle-orm';
 import { notes, positionTags, positions, setupTags, setups, tags } from './schema';
+import { maeUsdApprox, mfeUsdApprox, riskBase, rMultiple } from './risk';
 import type * as schema from './schema';
 
 type Db = BetterSQLite3Database<typeof schema>;
@@ -108,6 +109,14 @@ export function journalWhere(filters: JournalFilters): SQL | undefined {
 export interface PositionView extends PositionRow {
   /** Открытая позиция — пустой Exit time в выгрузке. */
   isOpen: boolean;
+  /** МПУ$ — аппроксимация |МПУ%| × notional / 100 (ADR 0004). */
+  maeUsd: number | null;
+  /** МПП$ — аппроксимация |МПП%| × notional / 100. */
+  mfeUsd: number | null;
+  /** R позиции: чистый PnL / база риска; null — измерить нельзя. */
+  rUsd: number | null;
+  /** База R: «planned» — плановый риск, «mae» — МПУ$; null — базы нет. */
+  rBasis: 'planned' | 'mae' | null;
   /** Теги, привязанные к позиции напрямую. */
   tags: TagRow[];
   /** Теги сетапа, в который входит позиция (наследование разметки паттерна). */
@@ -172,13 +181,20 @@ export function loadPositionViews(db: Db, rows: PositionRow[]): PositionView[] {
     }
   }
 
-  return rows.map((row) => ({
-    ...row,
-    isOpen: row.exitTime === null,
-    tags: sortByName(directTags.get(row.id)),
-    setupTags: row.setupId !== null ? sortByName(inheritedTags.get(row.setupId)) : [],
-    notes: noteByPosition.get(row.id) ?? [],
-  }));
+  return rows.map((row) => {
+    const base = riskBase(row);
+    return {
+      ...row,
+      isOpen: row.exitTime === null,
+      maeUsd: maeUsdApprox(row),
+      mfeUsd: mfeUsdApprox(row),
+      rUsd: rMultiple(row.pnlNet, base.riskUsd),
+      rBasis: base.basis,
+      tags: sortByName(directTags.get(row.id)),
+      setupTags: row.setupId !== null ? sortByName(inheritedTags.get(row.setupId)) : [],
+      notes: noteByPosition.get(row.id) ?? [],
+    };
+  });
 }
 
 export function loadSetupViews(db: Db, rows: SetupRow[]): SetupView[] {

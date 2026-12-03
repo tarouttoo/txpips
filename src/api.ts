@@ -36,6 +36,14 @@ export interface Position {
   createdAt: string;
   // Производные поля сервера.
   isOpen: boolean;
+  /** МПУ$ — аппроксимация |МПУ%| × notional / 100 (ADR 0004). */
+  maeUsd: number | null;
+  /** МПП$ — аппроксимация |МПП%| × notional / 100. */
+  mfeUsd: number | null;
+  /** R позиции: чистый PnL / база риска. */
+  rUsd: number | null;
+  /** База R: «planned» — плановый риск, «mae» — МПУ$. */
+  rBasis: 'planned' | 'mae' | null;
   /** Теги, привязанные к позиции напрямую. */
   tags: Tag[];
   /** Теги сетапа позиции (наследование разметки паттерна). */
@@ -109,6 +117,61 @@ export interface JournalFilters {
   side?: string;
   /** «true» — только прибыльные, «false» — только убыточные. */
   profitable?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Метрики и дашборд (Ticket #12): статистика по позициям/сетапам, плитки.
+// ---------------------------------------------------------------------------
+
+export type StatsBasis = 'positions' | 'setups';
+
+export interface StatsMetrics {
+  /** Закрытых в выборке. */
+  total: number;
+  wins: number;
+  losses: number;
+  /** Доля прибыльных, 0..1; null — нет закрытых. */
+  winrate: number | null;
+  /** Сумма прибылей / сумма убытков; null — убытков нет (UI рисует «∞»). */
+  profitFactor: number | null;
+  /** Средний чистый PnL на элемент. */
+  expectancy: number | null;
+  /** Средний R; при плановом риске — «плановый» (ADR 0004). */
+  avgR: number | null;
+  rCount: number;
+  plannedRCount: number;
+}
+
+export interface TradeExtreme {
+  id: number;
+  ticker: string;
+  side: string;
+  entryTime: string;
+  exitTime: string | null;
+  pnlNet: number;
+  attemptsCount: number;
+}
+
+export interface DayExtreme {
+  /** UTC-день выхода, ГГГГ-ММ-ДД. */
+  day: string;
+  pnl: number;
+  trades: number;
+}
+
+export interface Stats {
+  basis: StatsBasis;
+  metrics: StatsMetrics;
+  equity: { time: number; value: number }[];
+  bestTrade: TradeExtreme | null;
+  worstTrade: TradeExtreme | null;
+  bestDay: DayExtreme | null;
+  worstDay: DayExtreme | null;
+}
+
+export interface DashboardTile {
+  id: string;
+  enabled: boolean;
 }
 
 async function getJson<T>(path: string): Promise<T> {
@@ -198,4 +261,16 @@ export const api = {
   updateNote: (noteId: number, body: string) =>
     request<Note>(`/api/notes/${noteId}`, { method: 'PATCH', body: JSON.stringify({ body }) }),
   deleteNote: (noteId: number) => request<void>(`/api/notes/${noteId}`, { method: 'DELETE' }),
+  updatePosition: (positionId: number, patch: { plannedRiskUsd: number | null }) =>
+    sendJson<Position>(`/api/positions/${positionId}`, 'PATCH', patch),
+  stats: (basis: StatsBasis, filters: JournalFilters = {}): Promise<Stats> => {
+    const params = new URLSearchParams({ basis });
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== '') params.set(key, value);
+    }
+    return getJson<Stats>(`/api/stats?${params.toString()}`);
+  },
+  dashboardTiles: () => getJson<{ tiles: DashboardTile[] }>('/api/dashboard'),
+  setDashboardTiles: (tiles: DashboardTile[]) =>
+    sendJson<{ tiles: DashboardTile[] }>('/api/dashboard', 'PUT', { tiles }),
 };

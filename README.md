@@ -10,6 +10,10 @@ Local-first: SPA + локальный сервер с SQLite, без облак�
 
 - **SPA**: React + TypeScript + Vite (русский UI), графики — TradingView
   Lightweight Charts.
+- **PWA**: манифест (`public/manifest.webmanifest`), иконки
+  (`public/icons/`, перегенерация — `node scripts/generate-icons.mjs`) и
+  network-first service worker — с телефона в той же Wi-Fi-сети дневник
+  открывается как приложение.
 - **Сервер**: Fastify + Drizzle ORM + better-sqlite3 (WAL). Слушает все
   интерфейсы: с телефона в той же Wi-Fi-сети.
 - **Один репозиторий, одна dev-команда**: `npm run dev` поднимает и сервер
@@ -21,6 +25,7 @@ Local-first: SPA + локальный сервер с SQLite, без облак�
 | --- | --- |
 | `npm run dev` | Сервер + Vite в dev-режиме |
 | `npm run build` | Сборка SPA в `dist/` (сервер сам её раздаёт) |
+| `node scripts/generate-icons.mjs` | Перегенерация PNG-иконок PWA в `public/icons/` |
 | `npm test` | vitest: продукт + пайплайны `.sandcastle` |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | `tsc --noEmit` |

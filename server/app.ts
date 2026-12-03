@@ -1,14 +1,25 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { createDrizzle, distDir, hasBuiltSpa, runMigrations, seedPresetTags, DEFAULT_DB_PATH } from './db';
+import {
+  DashboardConfigError,
+  getDashboardTiles,
+  setDashboardTiles,
+} from './dashboard';
 import { importTigerCsv } from './import/import-service';
 import { TigerCsvError } from './import/tiger-csv';
+import {
+  computeStats,
+  filterStatsItems,
+  positionStatsItems,
+  setupStatsItems,
+  type StatsBasis,
+} from './metrics';
 import {
   journalWhere,
   JournalFilterError,
   loadPositionViews,
-  loadSetupViews,
   parseJournalFilters,
   type TagRow,
 } from './journal';
@@ -28,10 +39,11 @@ export interface AppHandle {
   close(): Promise<void>;
 }
 
-// Каркас v1: импорт CSV Tiger, журнал позиций с тегами/заметками и
-// фильтрами, словарь тегов (свободные + пресеты), авто-склейка сетапов
-// (ADR 0003), ручные glue/split, карточка сетапа и окно правила — один и
-// тот же HTTP-шов.
+// Журнал (позиции с тегами/заметками и фильтрами), импорт CSV Tiger,
+// сетапы (ADR 0003: авто-склейка, ручные glue/split, карточка, окно правила),
+// словарь тегов (свободные + пресеты), разметка тегами и заметками позиций
+// и сетапов, метрики v1 с разрезом «по позициям ↔ по сетапам» и конфигурация
+// плиток дашборда. Один шов — HTTP API.
 export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle> {
   const db = createDrizzle(options.dbPath ?? DEFAULT_DB_PATH);
   runMigrations(db);
@@ -106,9 +118,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
 
   // Журнал позиций со всеми полями Tiger, новыми сверху; isOpen —
   // производное поле открытой позиции (пустой Exit time в выгрузке);
-  // tags/setupTags/notes — разметка, setupId — сетап, в который
-  // автосклеилась/приклеена вручную позиция; фильтры — период / символ /
-  // тег / сторона / прибыльность (пересекаются, И).
+  // tags/setupTags/notes — разметка; фильтры — период / символ / тег /
+  // сторона / прибыльность (пересекаются, И); setupId — сетап, в который
+  // автосклеилась/приклеена вручную позиция.
   app.get('/api/positions', async (request, reply) => {
     let filters;
     try {
@@ -129,21 +141,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
   });
 
   // Сетапы — журнал логических трейдов: сводка по каждой цепочке попыток
-  // (Ticket #10) плюс теги/заметки сетапа (Ticket #11), новые сверху.
+  // (попытки, чистый PnL, границы) + разметка тегами/заметками, новые сверху.
   app.get('/api/setups', async () => {
-    const items = setupList(db);
-    if (items.length === 0) return [];
-    const rows = db
-      .select()
-      .from(setups)
-      .where(inArray(setups.id, items.map((item) => item.id)))
-      .all();
-    const views = new Map(loadSetupViews(db, rows).map((view) => [view.id, view]));
-    return items.map((item) => ({
-      ...item,
-      tags: views.get(item.id)?.tags ?? [],
-      notes: views.get(item.id)?.notes ?? [],
-    }));
+    return setupList(db);
   });
 
   // Карточка сетапа: хронология попыток («попытка 1 — стоп → … →
@@ -233,6 +233,76 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
     setAutoGlueWindowMin(db, windowMin);
     db.transaction((tx) => recomputeAutoSetups(tx));
     return { autoGlueWindowMin: getAutoGlueWindowMin(db) };
+  });
+
+  // ---------------------------------------------------------------------------
+  // Метрики и дашборд: статистика по позициям/сетапам, planned risk, плитки.
+  // ---------------------------------------------------------------------------
+
+  // Статистика v1: winrate, профит-фактор, expectancy, средний R (по МПУ$,
+  // при плановом риске — по нему с пометкой «плановый», ADR 0004), кривая
+  // эквити, лучшая/худшая сделка и день. Разрез: basis=positions (по умолчанию)
+  // или basis=setups (сетапы + позиции вне сетапов как одиночные трейды).
+  // Фильтры — те же параметры, что у журнала.
+  app.get('/api/stats', async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const basisRaw = typeof query['basis'] === 'string' && query['basis'] !== '' ? query['basis'] : 'positions';
+    if (basisRaw !== 'positions' && basisRaw !== 'setups') {
+      return reply
+        .status(400)
+        .send({ error: 'Параметр «basis»: «positions» или «setups»' });
+    }
+    const basis = basisRaw as StatsBasis;
+    let filters;
+    try {
+      filters = parseJournalFilters(query);
+    } catch (error) {
+      if (error instanceof JournalFilterError) {
+        return reply.code(400).send({ error: error.message });
+      }
+      throw error;
+    }
+    const items =
+      basis === 'positions' ? positionStatsItems(db, filters) : filterStatsItems(setupStatsItems(db), filters);
+    return computeStats(items, basis);
+  });
+
+  // Плановый риск позиции — база «планового» R (ADR 0004); null — убрать.
+  app.patch('/api/positions/:id', async (request, reply) => {
+    const id = readIdParam(request, 'id');
+    const row = id !== null ? db.select().from(positions).where(eq(positions.id, id)).get() : undefined;
+    if (id === null || !row) {
+      return reply.code(404).send({ error: 'Позиция не найдена' });
+    }
+    const raw = bodyField(request.body, 'plannedRiskUsd');
+    if (raw !== undefined && raw !== null && (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0)) {
+      return reply
+        .code(400)
+        .send({ error: 'Плановый риск — положительное число долларов или null: { "plannedRiskUsd": number | null }' });
+    }
+    db.update(positions)
+      .set({ plannedRiskUsd: raw === undefined ? row.plannedRiskUsd : raw })
+      .where(eq(positions.id, id))
+      .run();
+    const updated = db.select().from(positions).where(eq(positions.id, id)).get();
+    return loadPositionViews(db, [updated!])[0];
+  });
+
+  // Конфигурация плиток дашборда: фиксированный набор (вкл/выкл + порядок).
+  app.get('/api/dashboard', async () => {
+    return { tiles: getDashboardTiles(db) };
+  });
+
+  app.put('/api/dashboard', async (request, reply) => {
+    const tiles = bodyField(request.body, 'tiles');
+    try {
+      return { tiles: setDashboardTiles(db, tiles) };
+    } catch (error) {
+      if (error instanceof DashboardConfigError) {
+        return reply.code(400).send({ error: error.message });
+      }
+      throw error;
+    }
   });
 
   app.get('/api/tags', async () => {

@@ -579,3 +579,151 @@ button.secondary:hover:not(:disabled) {
   min-height: 56px;
   resize: vertical;
 }
+
+/* Дашборд v1: фиксированная компоновка, плитки вкл/выкл + порядок */
+
+.dash-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.segmented button {
+  border-radius: 0;
+  background: transparent;
+}
+
+.segmented button.active {
+  background: rgba(79, 156, 249, 0.18);
+  color: var(--text);
+}
+
+.tiles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.tile.tile-wide {
+  grid-column: 1 / -1;
+}
+
+.tile-value-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tile-value {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.tile-sub {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.extremes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.extreme-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.extreme-title {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.extreme-value {
+  font-weight: 600;
+  text-align: right;
+}
+
+.extreme-value.pos {
+  color: #6fd18a;
+}
+
+.extreme-value.neg {
+  color: #ff8a8a;
+}
+
+.tiles-setup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tiles-setup-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: rgba(139, 148, 167, 0.07);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.tiles-setup-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.tiles-setup-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.tiles-setup-buttons button {
+  padding: 2px 10px;
+}
+
+/* Плановый риск в карточке позиции */
+
+.planned-risk-editor {
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+
+.planned-risk-editor h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.planned-risk-editor .editor-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.planned-risk-editor input {
+  width: 140px;
+}

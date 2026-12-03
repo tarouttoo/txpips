@@ -4,7 +4,7 @@ import {
   type JournalFilters,
   type Note,
   type Position,
-  type SetupListItem,
+  type SetupListItem as Setup,
   type Tag,
   type TagRef,
 } from '../api';
@@ -339,9 +339,91 @@ function NotesEditor(props: {
 // Карточка позиции: все поля Tiger + разметка позиции и её сетапа.
 // ---------------------------------------------------------------------------
 
+/** R позиции с пометкой базы: «плановый» или «по МПУ$» (аппроксимация). */
+function describeR(rUsd: number | null, rBasis: 'planned' | 'mae' | null): string {
+  if (rUsd === null || rBasis === null) return '—';
+  const value = `${rUsd > 0 ? '+' : ''}${rUsd.toFixed(2)}`;
+  return rBasis === 'planned' ? `${value} (плановый)` : `≈ ${value} (по МПУ$)`;
+}
+
+// Плановый риск $ — база «планового» R (ADR 0004); без него R считается
+// по МПУ$-аппроксимации. null — риск убран.
+function PlannedRiskEditor(props: { position: Position; onChanged: () => void }) {
+  const { position, onChanged } = props;
+  // Черновик ввода инициализируется значением позиции; пересброс при смене
+  // значения — через key у компонента (шаблон React вместо эффекта).
+  const [value, setValue] = useState(
+    position.plannedRiskUsd === null ? '' : String(position.plannedRiskUsd),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(risk: number | null) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.updatePosition(position.id, { plannedRiskUsd: risk });
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit() {
+    const trimmed = value.trim();
+    if (trimmed === '') return;
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num <= 0) {
+      setError('Плановый риск — положительное число долларов');
+      return;
+    }
+    void save(num);
+  }
+
+  return (
+    <div className="planned-risk-editor">
+      <h3>Плановый риск, $</h3>
+      <p className="muted">
+        База «планового» R (ADR 0004); без него R считается по МПУ$ — аппроксимации.
+      </p>
+      <div className="editor-row">
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          placeholder="например 25"
+          value={value}
+          disabled={busy}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') submit();
+          }}
+        />
+        <button type="button" disabled={busy || value.trim() === ''} onClick={submit}>
+          Задать
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy || position.plannedRiskUsd === null}
+          onClick={() => {
+            setValue('');
+            void save(null);
+          }}
+        >
+          Убрать
+        </button>
+      </div>
+      {error !== null && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
 function PositionDetails(props: {
   position: Position;
-  setup: SetupListItem | null;
+  setup: Setup | null;
   allTags: Tag[];
   onChanged: () => void;
 }) {
@@ -367,7 +449,6 @@ function PositionDetails(props: {
     ['Net profit % (к марже)', fmtPercent(position.netProfitPercent)],
     ['МПУ %', fmtPercent(position.maePercent)],
     ['МПП %', fmtPercent(position.mfePercent)],
-    ['Плановый риск', fmtMoney(position.plannedRiskUsd)],
   ];
   const tigerSlots: Array<[string, string | null]> = [
     ['Category', position.category],
@@ -387,7 +468,34 @@ function PositionDetails(props: {
             <dd>{value}</dd>
           </div>
         ))}
+        <div>
+          <dt>Объём позиции (notional)</dt>
+          <dd>{fmtMoney(position.notional)}</dd>
+        </div>
+        <div>
+          <dt>МПУ$ ≈</dt>
+          <dd>
+            {fmtMoney(position.maeUsd)} <span className="muted">(аппроксимация)</span>
+          </dd>
+        </div>
+        <div>
+          <dt>МПП$ ≈</dt>
+          <dd>
+            {fmtMoney(position.mfeUsd)} <span className="muted">(аппроксимация)</span>
+          </dd>
+        </div>
+        <div>
+          <dt>R</dt>
+          <dd>{describeR(position.rUsd, position.rBasis)}</dd>
+        </div>
       </dl>
+
+      <PlannedRiskEditor
+        key={`${position.id}-${position.plannedRiskUsd ?? 'none'}`}
+        position={position}
+        onChanged={onChanged}
+      />
+
       {hasSlots && (
         <div>
           <h3>Слоты Tiger (как в выгрузке)</h3>
@@ -459,7 +567,7 @@ function PositionDetails(props: {
 
 interface JournalData {
   positions: Position[];
-  setups: SetupListItem[];
+  setups: Setup[];
   tags: Tag[];
   tickers: string[];
 }
@@ -467,7 +575,7 @@ interface JournalData {
 export function JournalPage() {
   const [filters, setFilters] = useState<JournalFilters>(EMPTY_FILTERS);
   const [positions, setPositions] = useState<Position[] | null>(null);
-  const [setups, setSetups] = useState<SetupListItem[]>([]);
+  const [setups, setSetups] = useState<Setup[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [tickers, setTickers] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);

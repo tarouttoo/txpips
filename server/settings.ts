@@ -10,12 +10,12 @@ type Db = BetterSQLite3Database<typeof schema>;
 export const DEFAULT_AUTO_GLUE_WINDOW_MIN = 5;
 const AUTO_GLUE_WINDOW_KEY = 'autoGlueWindowMin';
 
-function getSetting(db: Db, key: string): string | null {
+export function getSetting(db: Db, key: string): string | null {
   const row = db.select({ value: settings.value }).from(settings).where(eq(settings.key, key)).get();
   return row?.value ?? null;
 }
 
-function setSetting(db: Db, key: string, value: string): void {
+export function setSetting(db: Db, key: string, value: string): void {
   db.insert(settings)
     .values({ key, value })
     .onConflictDoUpdate({ target: settings.key, set: { value } })

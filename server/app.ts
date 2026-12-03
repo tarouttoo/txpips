@@ -4,7 +4,9 @@ import { desc } from 'drizzle-orm';
 import { createDrizzle, distDir, hasBuiltSpa, runMigrations, seedPresetTags, DEFAULT_DB_PATH } from './db';
 import { importTigerCsv } from './import/import-service';
 import { TigerCsvError } from './import/tiger-csv';
-import { notes, positions, setups, tags } from './schema';
+import { notes, positions, tags } from './schema';
+import { GlueError, gluePositions, recomputeAutoSetups, setupCard, setupList, splitSetup } from './setups';
+import { getAutoGlueWindowMin, setAutoGlueWindowMin } from './settings';
 
 export interface BuildAppOptions {
   /** Путь к файлу SQLite; `:memory:` тоже допустим. */
@@ -18,8 +20,9 @@ export interface AppHandle {
   close(): Promise<void>;
 }
 
-// Каркас v1: чтение журнала и импорт CSV Tiger. Теги/заметки/сетапы —
-// чтение; их запись — следующие Tickets, шов тот же, HTTP API.
+// Каркас v1: импорт CSV Tiger с авто-склейкой сетапов (ADR 0003), ручные
+// glue/split, карточка сетапа и окно правила. Теги/заметки — только чтение;
+// их запись — следующий Ticket, шов тот же, HTTP API.
 export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle> {
   const db = createDrizzle(options.dbPath ?? DEFAULT_DB_PATH);
   runMigrations(db);
@@ -63,7 +66,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
   });
 
   // Журнал позиций со всеми полями Tiger, новые сверху; isOpen —
-  // производное поле открытой позиции (пустой Exit time в выгрузке).
+  // производное поле открытой позиции (пустой Exit time в выгрузке);
+  // setupId — сетап, в который автосклеилась/приклеена вручную позиция.
   app.get('/api/positions', async () => {
     const rows = db
       .select()
@@ -73,8 +77,99 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
     return { positions: rows.map((row) => ({ ...row, isOpen: row.exitTime === null })) };
   });
 
+  // Сетапы — журнал логических трейдов: сводка по каждой цепочке попыток,
+  // новые сверху.
   app.get('/api/setups', async () => {
-    return db.select().from(setups).orderBy(desc(setups.createdAt)).all();
+    return setupList(db);
+  });
+
+  // Карточка сетапа: хронология попыток («попытка 1 — стоп → … →
+  // основной вход → выход») и сводка.
+  app.get('/api/setups/:id', async (request, reply) => {
+    const id = Number((request.params as { id: string }).id);
+    const card = Number.isInteger(id) ? setupCard(db, id) : null;
+    if (!card) {
+      return reply.status(404).send({ error: 'Сетап не найден' });
+    }
+    return card;
+  });
+
+  // Ручная склейка: выбранные позиции (один символ + направление) становятся
+  // сетапом с origin manual — авто-правило их больше не переклеивает.
+  app.post('/api/setups/glue', async (request, reply) => {
+    const body = request.body as { positionIds?: unknown } | null;
+    const positionIds = body?.positionIds;
+    if (
+      !Array.isArray(positionIds) ||
+      positionIds.some((id) => typeof id !== 'number' || !Number.isInteger(id))
+    ) {
+      return reply
+        .status(400)
+        .send({ error: 'Ожидался список номеров позиций: { "positionIds": [number, …] }' });
+    }
+    try {
+      const { setupId } = gluePositions(db, positionIds);
+      return reply.code(201).send(setupCard(db, setupId));
+    } catch (error) {
+      if (error instanceof GlueError) {
+        return reply.status(400).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  // Ручная разклейка: без списка позиций сетап разворачивается целиком,
+  // со списком — убираются перечисленные попытки.
+  app.post('/api/setups/:id/split', async (request, reply) => {
+    const id = Number((request.params as { id: string }).id);
+    if (!Number.isInteger(id)) {
+      return reply.status(404).send({ error: 'Сетап не найден' });
+    }
+    const body = request.body as { positionIds?: unknown } | null;
+    let positionIds: number[] | null = null;
+    if (body?.positionIds !== undefined) {
+      if (
+        !Array.isArray(body.positionIds) ||
+        body.positionIds.some((pid) => typeof pid !== 'number' || !Number.isInteger(pid))
+      ) {
+        return reply
+          .status(400)
+          .send({ error: 'Ожидался список номеров позиций: { "positionIds": [number, …] }' });
+      }
+      positionIds = body.positionIds;
+    }
+    try {
+      const result = splitSetup(db, id, positionIds);
+      if (!result) {
+        return reply.status(404).send({ error: 'Сетап не найден' });
+      }
+      return result;
+    } catch (error) {
+      if (error instanceof GlueError) {
+        return reply.status(400).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  // Настройки дневника: окно авто-склейки в минутах (ADR 0003, по умолчанию 5).
+  app.get('/api/settings', async () => {
+    return { autoGlueWindowMin: getAutoGlueWindowMin(db) };
+  });
+
+  // Смена окна пересчитывает авторазметку с новым правилом; ручные решения
+  // (manual-сетапы и glueManual-позиции) не трогаются.
+  app.put('/api/settings/auto-glue-window', async (request, reply) => {
+    const body = request.body as { windowMin?: unknown } | null;
+    const windowMin = body?.windowMin;
+    if (typeof windowMin !== 'number' || !Number.isFinite(windowMin) || windowMin <= 0) {
+      return reply
+        .status(400)
+        .send({ error: 'Окно авто-склейки — число минут больше 0: { "windowMin": number }' });
+    }
+    setAutoGlueWindowMin(db, windowMin);
+    db.transaction((tx) => recomputeAutoSetups(tx));
+    return { autoGlueWindowMin: getAutoGlueWindowMin(db) };
   });
 
   app.get('/api/tags', async () => {

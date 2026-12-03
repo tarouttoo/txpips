@@ -2,6 +2,7 @@ import { inArray } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { importBatches, positions } from '../schema';
 import type * as schema from '../schema';
+import { recomputeAutoSetups } from '../setups';
 import { parseTigerCsv } from './tiger-csv';
 import type { TigerPosition } from './tiger-csv';
 import { tradeFingerprint } from './fingerprint';
@@ -21,7 +22,9 @@ export interface ImportSummary {
  * Импорт выгрузки Tiger с дедупликацией по отпечатку сделки: повторный
  * импорт того же файла безопасен (GLOSSARY: «Импорт»). Итог — запись в
  * import_batches (добавлено/пропущено) и она же в ответе. Атомарно:
- * нечитаемая выгрузка не оставляет в базе ни позиций, ни партии.
+ * нечитаемая выгрузка не оставляет в базе ни позиций, ни партии. В той же
+ * транзакции пересчитывается авто-склейка сетапов (ADR 0003): новые
+ * позиции находят свои цепочки, ручные решения не трогаются.
  */
 export function importTigerCsv(db: Db, csvText: string, fileName: string | null): ImportSummary {
   const rows = parseTigerCsv(csvText);
@@ -107,6 +110,9 @@ export function importTigerCsv(db: Db, csvText: string, fileName: string | null)
         })
         .run();
     }
+
+    // Авторазметка сетапов — часть импорта: та же транзакция, что и строки.
+    recomputeAutoSetups(tx);
 
     return { batchId: batch.id, fileName, total: rows.length, added, skipped };
   });

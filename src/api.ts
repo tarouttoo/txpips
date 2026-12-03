@@ -35,12 +35,42 @@ export interface Position {
   createdAt: string;
 }
 
-export interface Setup {
+export interface SetupListItem {
   id: number;
   ticker: string;
   side: string;
   origin: 'auto' | 'manual';
   createdAt: string;
+  attemptsCount: number;
+  netPnl: number | null;
+  firstEntryTime: string;
+  lastExitTime: string | null;
+}
+
+export interface Attempt {
+  attemptNo: number;
+  positionId: number;
+  entryTime: string;
+  exitTime: string | null;
+  label: string;
+  pnlNet: number | null;
+}
+
+export interface SetupCard {
+  setup: { id: number; ticker: string; side: string; origin: 'auto' | 'manual'; createdAt: string };
+  attempts: Attempt[];
+  summary: {
+    attempts: number;
+    wins: number;
+    losses: number;
+    netPnl: number | null;
+    firstEntryTime: string;
+    lastExitTime: string | null;
+  };
+}
+
+export interface Settings {
+  autoGlueWindowMin: number;
 }
 
 export interface Tag {
@@ -66,12 +96,38 @@ async function getJson<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** POST/PUT c JSON-телом; ошибка сервера ({ error }) — текстом исключения. */
+async function sendJson<T>(path: string, method: 'POST' | 'PUT', body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(data?.error ?? `${path}: HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
 export const api = {
   positions: async (): Promise<Position[]> => {
     const body = await getJson<{ positions: Position[] }>('/api/positions');
     return body.positions;
   },
-  setups: () => getJson<Setup[]>('/api/setups'),
+  setups: () => getJson<SetupListItem[]>('/api/setups'),
+  setup: (id: number) => getJson<SetupCard>(`/api/setups/${id}`),
+  glue: (positionIds: number[]) =>
+    sendJson<SetupCard>('/api/setups/glue', 'POST', { positionIds }),
+  split: (setupId: number, positionIds?: number[]) =>
+    sendJson<{ removed: number; dissolved: boolean }>(
+      `/api/setups/${setupId}/split`,
+      'POST',
+      positionIds === undefined ? {} : { positionIds },
+    ),
+  settings: () => getJson<Settings>('/api/settings'),
+  setAutoGlueWindow: (windowMin: number) =>
+    sendJson<Settings>('/api/settings/auto-glue-window', 'PUT', { windowMin }),
   tags: () => getJson<Tag[]>('/api/tags'),
   notes: () => getJson<Note[]>('/api/notes'),
 };

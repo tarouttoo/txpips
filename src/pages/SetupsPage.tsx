@@ -254,7 +254,7 @@ export function SetupsPage() {
               Убрать выбранные из сетапа
             </button>
             <button type="button" className="danger" onClick={dissolveSetup}>
-              Развратить сетап целиком
+              Расформировать сетап целиком
             </button>
           </div>
         </div>

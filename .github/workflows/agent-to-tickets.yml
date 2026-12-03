@@ -1,0 +1,69 @@
+name: Agent To-Tickets
+
+# txpips divergence from the shopfront factory (ADR 0006): hanging `spec`
+# on an issue IS the launch. This workflow decomposes the Spec into
+# sub-issue Tickets via the to-tickets runner (retired from shopfront's
+# workflows by its ADR 0028, kept here as the pipeline's front door) and
+# labels every Ticket `ready-for-agent` — the converter cascade takes it
+# from there (per-Ticket implement runs, the merger, one review).
+# The Spec itself never gets `agent:implement` in this repo: in the 0028
+# routing that label means "one implement pass for the whole Spec".
+# Re-fire (e.g. after a failed run) = the label cycle: remove and re-add
+# `spec`. An already-decomposed Spec exits harmlessly via the runner's
+# sub-issue guard.
+on:
+  issues:
+    types: [labeled]
+
+concurrency:
+  group: agent-to-tickets-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  to-tickets:
+    if: github.event.label.name == 'spec'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      # Provider/model config lives here, not in code. Consumed by
+      # agentFromEnv() in .sandcastle/agent-workflows/shared/common.ts;
+      # AGENT_CONCURRENCY also caps the plan's widest wave (plan.ts).
+      AGENT_PROVIDER: zai
+      AGENT_MODEL: glm-5.3-flash:max
+      AGENT_CONCURRENCY: "3"
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install pi CLI
+        run: npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+
+      # Issue bodies are untrusted: they reach only the agent prompt and the
+      # plan is schema-validated (wave width, acyclic blocking graph) before
+      # any GitHub write. All tracker writes go out with AGENT_PAT so the
+      # Tickets' `ready-for-agent` label events actually start the cascade.
+      - name: Decompose the Spec into Tickets
+        env:
+          AGENT_PAT: ${{ secrets.AGENT_PAT }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          OUTPUT_DIR: ${{ runner.temp }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+        run: npx tsx .sandcastle/agent-workflows/to-tickets/to-tickets.ts

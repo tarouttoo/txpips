@@ -78,12 +78,11 @@ try {
     ])),
   ).length;
   if (subCount > 0) {
+    // txpips (ADR 0006): the Spec is never implemented as one pass, so
+    // there is nothing to hand back to — the converter cascade owns the
+    // existing Tickets. Re-firing is the label cycle on a Ticket.
     appendSummary(
-      `Spec #${ISSUE_NUMBER} already has ${subCount} ticket(s) — nothing to decompose; handing back to the pipeline so the exploration route runs.\n`,
-    );
-    ghWith(
-      ["issue", "edit", ISSUE_NUMBER, "--add-label", "agent:implement"],
-      AGENT_PAT,
+      `Spec #${ISSUE_NUMBER} already has ${subCount} ticket(s) — nothing to decompose; the converter cascade owns them.\n`,
     );
     process.exit(0);
   }
@@ -236,15 +235,11 @@ try {
   fs.writeFileSync(commentFile, renderListComment(issueNumber, created));
   gh(["issue", "comment", ISSUE_NUMBER, "--body-file", commentFile]);
 
-  // Hand the Spec back to the pipeline: with tickets in place the next
-  // run routes to the exploration-notes runner. PAT, always — the cascade.
-  ghWith(
-    ["issue", "edit", ISSUE_NUMBER, "--add-label", "agent:implement"],
-    AGENT_PAT,
-  );
-  appendSummary(
-    `Re-added \`agent:implement\` on #${ISSUE_NUMBER} — the next run routes to the exploration-notes runner.\n`,
-  );
+  // txpips (ADR 0006): no hand-off label. Upstream re-added agent:implement
+  // so the next run routed to the exploration-notes runner; in the 0028
+  // routing that label means "one implement pass for the whole Spec" —
+  // the exact mode this repo does not use. The cascade is already live:
+  // every Ticket above was created with ready-for-agent (ADR 0010).
 } catch (error) {
   fail(
     `to-tickets run failed: ${error instanceof Error ? error.message : String(error)}`,

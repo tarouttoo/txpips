@@ -1,6 +1,7 @@
 import { asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type * as schema from './schema';
+import { loadSetupViews, type NoteRow, type TagRow } from './journal';
 import { positions, setups } from './schema';
 import { getAutoGlueWindowMin } from './settings';
 
@@ -57,6 +58,8 @@ export interface SetupListItem {
   netPnl: number | null;
   firstEntryTime: string;
   lastExitTime: string | null;
+  tags: TagRow[];
+  notes: NoteRow[];
 }
 
 /**
@@ -278,9 +281,10 @@ export function setupCard(db: Db, setupId: number): SetupCardView | null {
   return { setup, attempts, summary: summaryOf(chain) };
 }
 
-/** Список сетапов со сводками, новые сверху (по первой попытке). */
+/** Список сетапов со сводками и разметкой (теги/заметки), новые сверху (по первой попытке). */
 export function setupList(db: Db): SetupListItem[] {
   const rows = db.select().from(setups).all();
+  const views = new Map(loadSetupViews(db, rows).map((view) => [view.id, view]));
   const members = db
     .select()
     .from(positions)
@@ -295,10 +299,19 @@ export function setupList(db: Db): SetupListItem[] {
   }
   const items = rows.map((setup) => {
     const chain = bySetup.get(setup.id);
-    if (!chain || chain.length === 0) {
-      throw new Error(`setupList: сетап ${setup.id} без позиций`);
-    }
-    const summary = summaryOf(chain);
+    // Сетап без попыток (например, только что созданный вручную до выбора
+    // позиций) — не ошибка: нулевая сводка, границы по createdAt.
+    const summary = chain
+      ? summaryOf(chain)
+      : {
+          attempts: 0,
+          wins: 0,
+          losses: 0,
+          netPnl: null,
+          firstEntryTime: setup.createdAt,
+          lastExitTime: null,
+        };
+    const view = views.get(setup.id);
     return {
       id: setup.id,
       ticker: setup.ticker,
@@ -309,6 +322,8 @@ export function setupList(db: Db): SetupListItem[] {
       netPnl: summary.netPnl,
       firstEntryTime: summary.firstEntryTime,
       lastExitTime: summary.lastExitTime,
+      tags: view?.tags ?? [],
+      notes: view?.notes ?? [],
     };
   });
   return items.sort(

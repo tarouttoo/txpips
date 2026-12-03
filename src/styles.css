@@ -1,0 +1,293 @@
+:root {
+  color-scheme: dark;
+  --bg: #12151c;
+  --panel: #1a1f29;
+  --border: rgba(139, 148, 167, 0.16);
+  --text: #e6e9ef;
+  --muted: #8b94a7;
+  --accent: #4f9cf9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.topbar nav {
+  display: flex;
+  gap: 16px;
+}
+
+.topbar a {
+  color: var(--muted);
+  text-decoration: none;
+  padding: 4px 10px;
+  border-radius: 8px;
+}
+
+.topbar a:hover {
+  color: var(--text);
+}
+
+.topbar a.active {
+  color: var(--text);
+  background: rgba(79, 156, 249, 0.14);
+}
+
+.content {
+  flex: 1;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+h1 {
+  font-size: 20px;
+  margin: 4px 0 16px;
+}
+
+h2 {
+  font-size: 15px;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.journal-empty {
+  color: var(--muted);
+}
+
+.empty-hint {
+  color: var(--muted);
+  margin: 8px 0 0;
+}
+
+.error {
+  color: #ff7a7a;
+}
+
+.equity-chart {
+  width: 100%;
+}
+
+/* Сетапы */
+
+.card + .card {
+  margin-top: 16px;
+}
+
+.setups-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.setups-toolbar label {
+  flex: 1 1 100%;
+}
+
+.window-input input {
+  width: 72px;
+  margin-right: 6px;
+}
+
+.setups-toolbar button {
+  margin-left: auto;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 4px 0 0;
+}
+
+.setup-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.setup-table th {
+  text-align: left;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.setup-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.setup-table tbody tr {
+  cursor: pointer;
+}
+
+.setup-table tbody tr:hover,
+.setup-table tbody tr.selected {
+  background: rgba(79, 156, 249, 0.1);
+}
+
+.chip {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.chip-manual {
+  color: var(--accent);
+  border-color: rgba(79, 156, 249, 0.5);
+}
+
+.attempts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.attempts li label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.attempt-line {
+  min-width: 180px;
+}
+
+.attempt-times {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.setup-summary {
+  color: var(--muted);
+  margin: 12px 0 8px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+button {
+  background: rgba(79, 156, 249, 0.14);
+  color: var(--text);
+  border: 1px solid rgba(79, 156, 249, 0.4);
+  border-radius: 8px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.danger {
+  background: rgba(255, 122, 122, 0.1);
+  border-color: rgba(255, 122, 122, 0.4);
+}
+
+button[type='number'],
+input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.glue-list {
+  max-height: 280px;
+  overflow: auto;
+  margin: 8px 0;
+}
+
+.glue-row {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr 1fr 1fr;
+  gap: 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+  align-items: baseline;
+}
+
+.pnl-loss {
+  color: #ff7a7a;
+}
+
+.pnl-win {
+  color: #7ad48f;
+}
+
+@media (max-width: 640px) {
+  .content {
+    padding: 12px;
+  }
+
+  .setup-table th:nth-child(5),
+  .setup-table td:nth-child(5),
+  .attempt-times {
+    display: none;
+  }
+
+  .glue-row {
+    grid-template-columns: auto 1fr auto;
+  }
+
+  .glue-row span:nth-child(4),
+  .glue-row span:nth-child(3) {
+    display: none;
+  }
+}

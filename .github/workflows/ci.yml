@@ -14,37 +14,9 @@ permissions:
   contents: read
 
 jobs:
-  scaffold-gate:
-    # hashFiles() is NOT available in job-level `if:` (startup failure,
-    # verified 2026-12-02 on this repo), so the skip-until-scaffold
-    # condition is computed in this cheap step instead. REMOVE this whole
-    # job (and the `needs` + `if` on `check`) once the scaffold commits
-    # its package-lock.json.
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      locked: ${{ steps.lock.outputs.locked }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-
-      - name: Detect lockfile
-        id: lock
-        run: |
-          if [ -f package-lock.json ]; then
-            echo "locked=true" >> "$GITHUB_OUTPUT"
-          fi
-
   check:
-    # Skipped until the project scaffold lands (package-lock.json): the
-    # product code does not exist yet, and a red run on the initial push
-    # would be noise. REMOVE the needs+if with the gate job above.
-    needs: scaffold-gate
-    if: needs.scaffold-gate.outputs.locked == 'true'
     # POSIX-only pipeline tests (.sandcastle) — no windows matrix leg.
-    name: lint + typecheck + test
+    name: lint + typecheck + test + build
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -68,9 +40,12 @@ jobs:
         run: npm run typecheck
 
       # The pipeline suites (.sandcastle) stub `gh` with POSIX bash
-      # scripts; the product suites cover the parser and metrics modules.
+      # scripts; the product suites cover the server (HTTP seam) and,
+      # later tickets, the parser and metrics modules.
       - name: Test (app + agent workflows)
         run: npm test
 
-      # No build job yet: txpips is a local-first app, the build script
-      # arrives with the scaffold (see the guard at the job level).
+      # The SPA build doubles as the runtime for the local server:
+      # fastify serves dist/ when it exists (local-first, one process).
+      - name: Build SPA
+        run: npm run build

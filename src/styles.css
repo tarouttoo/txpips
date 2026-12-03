@@ -727,3 +727,139 @@ button.secondary:hover:not(:disabled) {
 .planned-risk-editor input {
   width: 140px;
 }
+
+/* --- Отчёты недели/месяца (Ticket #13) --- */
+
+.report-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.report-nav button.secondary {
+  padding: 6px 12px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.report-nav input {
+  width: 150px;
+}
+
+.report-range {
+  color: var(--text);
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.report-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.report-row-title {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.report-row-value {
+  font-weight: 600;
+  text-align: right;
+}
+
+.report-row-value.pos {
+  color: #6fd18a;
+}
+
+.report-row-value.neg {
+  color: #ff8a8a;
+}
+
+.report-prev {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.report-prev h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.report-tops {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.report-tops h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.report-trade-meta {
+  text-align: right;
+  font-size: 13px;
+}
+
+.report-tag-table {
+  font-size: 13px;
+}
+
+/* Телефон в той же Wi-Fi-сети: топбар переносится, период-навигация
+   складывается в колонку, топ сделок — одна колонка. */
+@media (max-width: 640px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 12px;
+  }
+
+  .topbar nav {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+
+  .dash-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .segmented {
+    display: flex;
+  }
+
+  .segmented button {
+    flex: 1;
+  }
+
+  .report-nav {
+    justify-content: space-between;
+  }
+
+  .report-nav input {
+    flex: 1;
+    width: auto;
+  }
+
+  .report-tops {
+    grid-template-columns: 1fr;
+  }
+
+  h1 {
+    font-size: 18px;
+  }
+}

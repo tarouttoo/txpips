@@ -333,7 +333,6 @@ export const api = {
   setAutoGlueWindow: (windowMin: number) =>
     sendJson<Settings>('/api/settings/auto-glue-window', 'PUT', { windowMin }),
   tags: () => getJson<Tag[]>('/api/tags'),
-  notes: () => getJson<Note[]>('/api/notes'),
   createTag: (name: string) => post<Tag>('/api/tags', { name }),
   attachPositionTag: (positionId: number, ref: TagRef) =>
     post<{ positionId: number; tagId: number }>(`/api/positions/${positionId}/tags`, ref),

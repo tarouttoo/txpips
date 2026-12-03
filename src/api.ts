@@ -174,6 +174,71 @@ export interface DashboardTile {
   enabled: boolean;
 }
 
+// ---------------------------------------------------------------------------
+// Отчёт периода (Ticket #13): неделя/месяц с Δ-сравнением, PnL по тегам
+// и топ лучших/худших сделок (server/reports.ts).
+// ---------------------------------------------------------------------------
+
+export type ReportPeriod = 'week' | 'month';
+
+export interface PeriodTotals {
+  /** Сумма чистого PnL закрытых позиций периода. */
+  pnlNet: number;
+  /** Закрытых позиций в периоде. */
+  trades: number;
+  /** Сетапов с первым входом в периоде. */
+  setups: number;
+  wins: number;
+  /** Доля прибыльных; null — закрытых нет. */
+  winrate: number | null;
+  /** Сумма прибылей / сумма убытков; null — убытков нет. */
+  profitFactor: number | null;
+  /** Средний чистый PnL на закрытую; null — закрытых нет. */
+  expectancy: number | null;
+  /** Средний |МПУ%|; null — измеримых нет. */
+  avgMaePercent: number | null;
+  /** Средний |МПП%|; null — измеримых нет. */
+  avgMfePercent: number | null;
+  /** Средняя МПУ$ — аппроксимация |МПУ%| × объём / 100 (ADR 0004). */
+  avgMaeUsd: number | null;
+  /** Средняя МПП$ — аппроксимация. */
+  avgMfeUsd: number | null;
+}
+
+export interface TagPnl {
+  tag: string;
+  /** Сумма чистого PnL закрытых позиций с тегом (прямо или через сетап). */
+  pnl: number;
+  trades: number;
+}
+
+export interface ReportTrade {
+  id: number;
+  ticker: string;
+  side: string;
+  entryTime: string;
+  exitTime: string | null;
+  pnlNet: number;
+}
+
+export interface PeriodReport {
+  period: ReportPeriod;
+  /** Дата-якорь ГГГГ-ММ-ДД, от которой посчитан период. */
+  anchorDate: string;
+  from: string;
+  to: string;
+  previousFrom: string;
+  previousTo: string;
+  current: PeriodTotals;
+  previous: PeriodTotals;
+  /** Δ с предыдущим периодом; Δ winrate — null, если winrate не измерим. */
+  delta: { pnlNet: number; winrate: number | null };
+  /** PnL по тегам, по возрастанию PnL (самые дорогие ошибки — сверху). */
+  byTag: TagPnl[];
+  bestTrades: ReportTrade[];
+  worstTrades: ReportTrade[];
+}
+
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path);
   if (!res.ok) {
@@ -273,4 +338,9 @@ export const api = {
   dashboardTiles: () => getJson<{ tiles: DashboardTile[] }>('/api/dashboard'),
   setDashboardTiles: (tiles: DashboardTile[]) =>
     sendJson<{ tiles: DashboardTile[] }>('/api/dashboard', 'PUT', { tiles }),
+  periodReport: (period: ReportPeriod, date?: string) => {
+    const params = new URLSearchParams({ period });
+    if (date) params.set('date', date);
+    return getJson<PeriodReport>(`/api/reports/period?${params.toString()}`);
+  },
 };

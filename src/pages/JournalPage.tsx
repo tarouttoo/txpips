@@ -475,13 +475,13 @@ function PositionDetails(props: {
         <div>
           <dt>МПУ$ ≈</dt>
           <dd>
-            {fmtMoney(position.maeUsd)} <span className="muted">(аппроксимация)</span>
+            {fmtMoney(position.maeUsd)} <span className="muted">(аппроксимация — сверьте с Tiger UI)</span>
           </dd>
         </div>
         <div>
           <dt>МПП$ ≈</dt>
           <dd>
-            {fmtMoney(position.mfeUsd)} <span className="muted">(аппроксимация)</span>
+            {fmtMoney(position.mfeUsd)} <span className="muted">(аппроксимация — сверьте с Tiger UI)</span>
           </dd>
         </div>
         <div>

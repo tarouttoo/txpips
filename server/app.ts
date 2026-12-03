@@ -23,6 +23,7 @@ import {
   parseJournalFilters,
   type TagRow,
 } from './journal';
+import { buildPeriodReport, ReportError } from './reports';
 import { notes, positionTags, positions, setupTags, setups, tags } from './schema';
 import { GlueError, gluePositions, recomputeAutoSetups, setupCard, setupList, splitSetup } from './setups';
 import { getAutoGlueWindowMin, setAutoGlueWindowMin } from './settings';
@@ -265,6 +266,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
     const items =
       basis === 'positions' ? positionStatsItems(db, filters) : filterStatsItems(setupStatsItems(db), filters);
     return computeStats(items, basis);
+  });
+
+  // Отчёт недели/месяца (Ticket #13): итоги периода (PnL, число сделок и
+  // сетапов, winrate, PF, expectancy, средние МПУ/МПП), Δ-сравнение с
+  // предыдущим периодом, PnL по тегам и топ лучших/худших сделок. Период —
+  // по времени входа (как журнал), неделя с понедельника, всё по UTC.
+  app.get('/api/reports/period', async (request, reply) => {
+    try {
+      return buildPeriodReport(db, request.query as Record<string, unknown>);
+    } catch (error) {
+      if (error instanceof ReportError) {
+        return reply.code(400).send({ error: error.message });
+      }
+      throw error;
+    }
   });
 
   // Плановый риск позиции — база «планового» R (ADR 0004); null — убрать.

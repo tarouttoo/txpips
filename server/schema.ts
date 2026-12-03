@@ -21,6 +21,12 @@ export const setups = sqliteTable('setups', {
   createdAt: text('created_at').notNull(),
 });
 
+// Настройки приложения (ключ-значение): окно авто-склейки и будущие.
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});
+
 export const positions = sqliteTable(
   'positions',
   {
@@ -59,6 +65,9 @@ export const positions = sqliteTable(
     conclusion: text('conclusion'),
     // Наши поля поверх CSV: плановый риск $ — база «планового» R (ADR 0004).
     plannedRiskUsd: real('planned_risk_usd'),
+    // Ручное решение о склейке (glue/split): авто-правило такие позиции
+    // не переклеивает — ручное переопределяет авторезультат (ADR 0003).
+    glueManual: integer('glue_manual', { mode: 'boolean' }).notNull().default(false),
     setupId: integer('setup_id').references(() => setups.id, { onDelete: 'set null' }),
     importBatchId: integer('import_batch_id').references(() => importBatches.id, {
       onDelete: 'set null',

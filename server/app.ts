@@ -231,8 +231,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle
         .status(400)
         .send({ error: 'Окно авто-склейки — число минут больше 0: { "windowMin": number }' });
     }
-    setAutoGlueWindowMin(db, windowMin);
-    db.transaction((tx) => recomputeAutoSetups(tx));
+    // Настройка и пересчёт — одна транзакция: сбой пересчёта не оставляет
+    // сохранённое окно, по которому сетапы ещё не пересчитаны.
+    db.transaction((tx) => {
+      setAutoGlueWindowMin(tx, windowMin);
+      recomputeAutoSetups(tx);
+    });
     return { autoGlueWindowMin: getAutoGlueWindowMin(db) };
   });
 

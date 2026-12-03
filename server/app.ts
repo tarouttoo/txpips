@@ -42,7 +42,8 @@ export interface AppHandle {
 // Журнал (позиции с тегами/заметками и фильтрами), импорт CSV Tiger,
 // сетапы (ADR 0003: авто-склейка, ручные glue/split, карточка, окно правила),
 // словарь тегов (свободные + пресеты), разметка тегами и заметками позиций
-// и сетапов. Метрики/дашборд — следующий Ticket, шов тот же, HTTP API.
+// и сетапов, метрики v1 с разрезом «по позициям ↔ по сетапам» и конфигурация
+// плиток дашборда. Один шов — HTTP API.
 export async function buildApp(options: BuildAppOptions = {}): Promise<AppHandle> {
   const db = createDrizzle(options.dbPath ?? DEFAULT_DB_PATH);
   runMigrations(db);

@@ -8,7 +8,7 @@ type Db = BetterSQLite3Database<typeof schema>;
 // управляет только включённостью и порядком. Конфигурация живёт в таблице
 // settings — доступ с телефона в той же Wi-Fi-сети видит тот же дашборд.
 
-export const DASHBOARD_TILES = [
+const DASHBOARD_TILES = [
   'equity',
   'winrate',
   'profitFactor',
@@ -17,7 +17,7 @@ export const DASHBOARD_TILES = [
   'extremes',
 ] as const;
 
-export type DashboardTileId = (typeof DASHBOARD_TILES)[number];
+type DashboardTileId = (typeof DASHBOARD_TILES)[number];
 
 export interface DashboardTileConfig {
   id: DashboardTileId;

@@ -16,7 +16,7 @@ type PositionRow = typeof positions.$inferSelect;
 export type StatsBasis = 'positions' | 'setups';
 
 /** Элемент статистики: позиция или логический трейд (сетап/одиночная). */
-export interface StatsItem {
+interface StatsItem {
   /** Позиция — id позиции; сетап — id сетапа. */
   id: number;
   ticker: string;
@@ -89,7 +89,7 @@ export interface StatsResponse {
 }
 
 /** Элемент статистики из строки позиции. */
-export function positionStatsItem(row: PositionRow, tags: string[] = []): StatsItem {
+function positionStatsItem(row: PositionRow, tags: string[] = []): StatsItem {
   const base = riskBase(row);
   return {
     id: row.id,
@@ -121,6 +121,13 @@ export function setupStatsItems(db: Db): StatsItem[] {
     .all();
   const freePositions = db.select().from(positions).where(isNull(positions.setupId)).all();
 
+  const bySetup = new Map<number, PositionRow[]>();
+  for (const row of members) {
+    const chain = bySetup.get(row.setupId!);
+    if (chain) chain.push(row);
+    else bySetup.set(row.setupId!, [row]);
+  }
+
   // Имена тегов для фильтра по тегу: теги сетапа + теги его попыток
   // (зеркало правила журнала: разметка попытки видна в её сетапе).
   const namesBySetup = new Map<number, Set<string>>();
@@ -144,14 +151,16 @@ export function setupStatsItems(db: Db): StatsItem[] {
     if (link.setupId !== null) pushName(namesBySetup, link.setupId, link.name);
   }
 
+  // Сетап без попыток (например, fixture без членов) — не логический трейд:
+  // в разрез «по сетапам» он не попадает.
   return [
-    ...setupRows.map((setup) => ({
-      ...aggregateStatsItem(setup.id, setup.ticker, setup.side, members.filter((row) => row.setupId === setup.id)),
-      tags: [...(namesBySetup.get(setup.id) ?? [])],
-    })),
-    ...freePositions.map((row) =>
-      positionStatsItem(row, [...(namesByPosition.get(row.id) ?? [])]),
-    ),
+    ...setupRows
+      .filter((setup) => bySetup.has(setup.id))
+      .map((setup) => ({
+        ...aggregateStatsItem(setup.id, setup.ticker, setup.side, bySetup.get(setup.id)!),
+        tags: [...(namesBySetup.get(setup.id) ?? [])],
+      })),
+    ...freePositions.map((row) => positionStatsItem(row, [...(namesByPosition.get(row.id) ?? [])])),
   ];
 }
 

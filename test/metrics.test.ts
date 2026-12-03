@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, getJson, postCsv, tigerCsv, type TestApp } from './helpers';
+import { createDrizzle } from '../server/db';
+import { setups } from '../server/schema';
 import type { Position, Stats } from '../src/api';
 
 // ---------------------------------------------------------------------------
@@ -255,6 +257,22 @@ describe('метрики: по сетапам', () => {
   it('кривая эквити по сетапам совпадает по накоплению с позициями', async () => {
     const stats = await getJson<Stats>(testApp.app, '/api/stats?basis=setups');
     expect(stats.equity.map((point) => point.value)).toEqual([200, 100, 90, 170, 130]);
+  });
+
+  it('сетап без попыток не ломает разрез и не попадает в статистику', async () => {
+    // Fixture напрямую в SQLite: сетап без позиций не возникает через API,
+    // но разрез «по сетапам» обязан его пережить.
+    const db = createDrizzle(testApp.dbPath);
+    try {
+      db.insert(setups)
+        .values({ ticker: 'XRPUSDT', side: 'Long', origin: 'manual', createdAt: new Date().toISOString() })
+        .run();
+    } finally {
+      db.$client.close();
+    }
+    const stats = await getJson<Stats>(testApp.app, '/api/stats?basis=setups');
+    expect(stats.metrics.total).toBe(5);
+    expect(stats.metrics.wins).toBe(2);
   });
 
   it('лучшая/худшая сделка в разрезе сетапов', async () => {

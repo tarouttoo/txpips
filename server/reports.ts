@@ -296,7 +296,7 @@ export function buildPeriodReport(db: Db, query: Record<string, unknown>): Perio
   const closedCurrent = currentRows
     .filter((row) => row.exitTime !== null && row.pnlNet !== null)
     .sort((a, b) => b.pnlNet! - a.pnlNet! || a.id - b.id);
-  const closedPreviousOrder = closedCurrent
+  const closedCurrentWorstFirst = closedCurrent
     .slice()
     .sort((a, b) => a.pnlNet! - b.pnlNet! || a.id - b.id);
 
@@ -318,6 +318,6 @@ export function buildPeriodReport(db: Db, query: Record<string, unknown>): Perio
     },
     byTag: tagPnlRows(db, currentRows),
     bestTrades: closedCurrent.slice(0, REPORT_TOP_TRADES).map(toReportTrade),
-    worstTrades: closedPreviousOrder.slice(0, REPORT_TOP_TRADES).map(toReportTrade),
+    worstTrades: closedCurrentWorstFirst.slice(0, REPORT_TOP_TRADES).map(toReportTrade),
   };
 }
